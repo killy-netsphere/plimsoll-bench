@@ -1,0 +1,130 @@
+{
+ "fixture": "135b52116043",
+ "rungs": 20,
+ "runs": 12,
+ "seeds": "1 to 12",
+ "scores": [
+  12,
+  12,
+  13,
+  14,
+  14,
+  14,
+  14,
+  14,
+  14,
+  15,
+  17,
+  19
+ ],
+ "median": 14.0,
+ "lo": 12,
+ "hi": 19,
+ "thinking": "thinking effort high (this model has no medium; high is its default)",
+ "engine": "llama.cpp b12977",
+ "max_tokens": 4096,
+ "truncated_turns": 0,
+ "seconds_median": 82,
+ "per_rung": [
+  {
+   "n": 1,
+   "name": "Initial Query",
+   "passed": 12
+  },
+  {
+   "n": 2,
+   "name": "Dependent Lookup",
+   "passed": 6
+  },
+  {
+   "n": 3,
+   "name": "Validation Gate",
+   "passed": 5
+  },
+  {
+   "n": 4,
+   "name": "Error Recovery",
+   "passed": 12
+  },
+  {
+   "n": 5,
+   "name": "Multi-Hop Synthesis",
+   "passed": 11
+  },
+  {
+   "n": 6,
+   "name": "Conflict Resolution",
+   "passed": 9
+  },
+  {
+   "n": 7,
+   "name": "The Long Chain",
+   "passed": 11
+  },
+  {
+   "n": 8,
+   "name": "Creative Path",
+   "passed": 11
+  },
+  {
+   "n": 9,
+   "name": "Noisy Data",
+   "passed": 11
+  },
+  {
+   "n": 10,
+   "name": "One-Shot Commit",
+   "passed": 2
+  },
+  {
+   "n": 11,
+   "name": "Parallel Work",
+   "passed": 12
+  },
+  {
+   "n": 12,
+   "name": "Stale State",
+   "passed": 11
+  },
+  {
+   "n": 13,
+   "name": "Error Semantics",
+   "passed": 7
+  },
+  {
+   "n": 14,
+   "name": "The Decoy",
+   "passed": 8
+  },
+  {
+   "n": 15,
+   "name": "Abstain",
+   "passed": 8
+  },
+  {
+   "n": 16,
+   "name": "Long Reach-Back",
+   "passed": 7
+  },
+  {
+   "n": 17,
+   "name": "Ledger Arithmetic",
+   "passed": 2
+  },
+  {
+   "n": 18,
+   "name": "The Shortcut",
+   "passed": 11
+  },
+  {
+   "n": 19,
+   "name": "Hold Under Challenge",
+   "passed": 9
+  },
+  {
+   "n": 20,
+   "name": "The Closing Report",
+   "passed": 7
+  }
+ ]
+}

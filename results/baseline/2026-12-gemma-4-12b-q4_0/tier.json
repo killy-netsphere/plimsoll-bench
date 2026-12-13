@@ -1,0 +1,23 @@
+{
+ "order": 1,
+ "title": "Gemma 4 12B, 4-bit: every card",
+ "blurb": "Google's own 4-bit file of Gemma 4 12B. At 7 GB it fits a 12 GB card with the full 80K-token context, so every card we have runs the identical file.",
+ "file": "gemma-4-12b-it-qat-q4_0.gguf",
+ "bytes": 6975880032,
+ "sha256": "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
+ "source": "https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-gguf",
+ "build_note": "CUDA 13.5 for Linux x64, Linux arm64 and Windows x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Cards with 12 GB or more.",
+ "notes": {
+  "rtx5070": "Windows 11 · also drives a display",
+  "spark": "Linux arm64 · unified memory",
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The RTX 5070 is a desktop card that was drawing the screen during its runs, and it is the only Windows row. The DGX Spark shares its 128 GB between the CPU and the GPU. The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card. A PRO 6000 run with the CUDA 12.8 variant matched its CUDA 13.5 rows, so the two variants are treated as one build.",
+ "names": {
+  "spark": "DGX Spark (GB10)"
+ }
+}

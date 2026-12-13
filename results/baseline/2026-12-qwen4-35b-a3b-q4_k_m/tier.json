@@ -1,0 +1,22 @@
+{
+ "order": 2,
+ "title": "Qwen4-35B-A3B, 4-bit: cards with 48 GB or more",
+ "blurb": "The model at the top of the trending list this month, in the llama.cpp project's own 4-bit file. It is a mixture-of-experts model: 32.9 GB on disk, of which only part is read for each token, so it is fast for its size but needs a large card.",
+ "file": "Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf (three parts)",
+ "bytes": 32897838496,
+ "sha256": "part 1 3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c · part 2 5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634 · part 3 70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7",
+ "source": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64 and Linux arm64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Cards with 48 GB or more. The file is larger than a 32 GB card, so the RTX 5090, PRO 4500, RTX 3090, RTX 5080 and RTX 5070 are not in this table.",
+ "notes": {
+  "spark": "Linux arm64 · unified memory",
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The DGX Spark shares its 128 GB between the CPU and the GPU. The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card. A PRO 6000 run with the CUDA 12.8 variant matched its CUDA 13.5 rows, so the two variants are treated as one build.",
+ "names": {
+  "spark": "DGX Spark (GB10)"
+ }
+}
