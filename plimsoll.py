@@ -498,6 +498,9 @@ def gpu_bandwidth(name, mem_mib=None):
     return BANDWIDTH_GBS.get(n) or _AMD_BW.get(n.lower())
 
 SKIP_T = ("nextn", "mtp", "vision", "visual", "audio", "mm_projector", "draft")
+# Embedding tables other than the input one: per-layer token tables (Gemma E-series) and per-layer n-gram tables (28.8 GB of
+# a 102 GB Qwen3.8-Flash-Next; counting them put the ceiling at 7.6 tok/s for a server that decodes at 34).
+LOOKUP_T = ("per_layer_token_embd", "embed_tokens_per_layer", "ngram_embedding", "ple_embedding")
 
 def _active_bytes(sizes, n_exp, n_used, emb, head):
     """Bytes a decode step must read at minimum: every always-on tensor + the routed experts scaled by used/total.
@@ -508,7 +511,7 @@ def _active_bytes(sizes, n_exp, n_used, emb, head):
         tot += b
         if any(s in name.lower() for s in SKIP_T): continue
         if name.startswith(emb) and any(n.startswith(head) for n in sizes): continue
-        if "per_layer_token_embd" in name or "embed_tokens_per_layer" in name: continue   # per-layer lookup tables (Gemma E-series)
+        if any(t in name for t in LOOKUP_T): continue                           # lookup tables: one row is read per token, not the table
         is_exp = ("_exps" in name or ".experts." in name) and "shexp" not in name and "shared_expert" not in name
         act += b * (n_used / n_exp) if is_exp and n_exp and n_used else b
     return act, tot
@@ -612,7 +615,7 @@ def weights_active_bytes(path, argv=None):
         if not sizes: return None
         prec, share = precision_of(sizes, types); lq = load_quant(argv); disk = None
         qa = (cfg.get("quantization_config") or {}).get("quant_algo")       # packed formats sit in integer tensors: name them as the model's own config does
-        if qa and prec and prec not in ST_BYTES: prec = str(qa)
+        if qa and prec and prec not in ST_BYTES: prec = "mixed precision" if str(qa).upper() == "MIXED_PRECISION" else str(qa)
         tot0 = sum(sizes.values())
         if lq:                                                                # the server says it shrinks float weights while loading
             shrunk = {k: (b * lq[1] // ST_BYTES[types[k]] if ST_BYTES.get(types[k], 0) > lq[1] and b >= 1 << 16 else b) for k, b in sizes.items()}
@@ -1040,10 +1043,14 @@ class Run:
             cs = cells[:]; rng.shuffle(cs); order.append([c["id"] for c in cs])
             for c in cs: self.do(c, rep)
         summ = self.summarise(cells)
-        for s in [x for x in summ if x["noisy"]]:                              # one re-run of a noisy cell, then report it as it is
-            c = next(x for x in cells if x["id"] == s["id"]); log(f"re-running noisy cell {c['id']}")
+        for s in [x for x in summ if x["noisy"] or "degenerate" in x["flags"]]:  # one re-run of a noisy cell, or of one where a rep looped; then report it as it is
+            deg = "degenerate" in s["flags"]
+            c = next(x for x in cells if x["id"] == s["id"]); log(f"re-running {'cell with a degenerate rep' if deg else 'noisy cell'} {c['id']}")
             self.rows = [r for r in self.rows if r["cell"] != c["id"]]
             for rep in range(a.reps): self.do(c, rep)
+            if deg:
+                for r in self.rows:
+                    if r["cell"] == c["id"] and not r.get("note"): r["note"] = "re-run: the first pass had a degenerate rep"
         summ = self.summarise(cells)
         seen = {}                                                             # replay check: different prompts can never give the same long output
         for r in self.rows:
@@ -1051,7 +1058,7 @@ class Run:
         dup = [v for v in seen.values() if len(v) > 1]
         if dup: self.void.append("identical outputs for different prompts (replayed or cached generation): " + "; ".join(" = ".join(v) for v in dup[:3]))
         for s in summ:
-            if "degenerate" in s["flags"]: self.void.append(f"degenerate output in {s['id']}")
+            if "degenerate" in s["flags"]: self.void.append(f"degenerate output in {s['id']} (again after its one re-run)")
             if "cached" in s["flags"] and s["n"] < s["of"]: self.void.append(f"cold prefill served from cache in {s['id']}")
         conc = soak = conc_can = None
         if a.tier == "full":
@@ -1148,13 +1155,14 @@ def label(rec):
     if rec.get("receipt_sha"): parts.append("#" + rec["receipt_sha"][:6])
     return " · ".join(parts)
 
-def table(folder):
+def table(folder, tier=None):
     """A Markdown table of every receipt under a folder (the list in results/README.md is this command's output)."""
     import glob
     rows = []
     for p in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
         try: rec = json.load(open(p, encoding="utf-8")); rec["cells"]; rec["receipt_sha"]
         except Exception: continue
+        if tier and rec.get("tier") != tier: continue
         hw = rec.get("hardware") or {}; g = hw.get("gpus") or []; wa = hw.get("weights_active") or {}
         gpu = (f"{len(g)}× " if len(g) > 1 else "") + gpu_short(g[0].get("name", "")) if hw.get("source") == "read" and g else (rec.get("hardware_declared") or "not read")
         dec = sorted([c for c in rec["cells"] if c["kind"] == "decode" and c.get("cls") == "prose" and c["median"]], key=lambda c: c["depth"])
@@ -1276,13 +1284,13 @@ def main():
     r.add_argument("--out", default=None)
     v = sub.add_parser("verify"); v.add_argument("receipt")
     dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra")
-    tb = sub.add_parser("table"); tb.add_argument("folder")
+    tb = sub.add_parser("table"); tb.add_argument("folder"); tb.add_argument("--tier", choices=("quick", "full"), help="only receipts of this tier")
     wk = sub.add_parser("workload"); wk.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "workload.json"))
     cd = sub.add_parser("card"); cd.add_argument("receipt"); cd.add_argument("--out"); cd.add_argument("--no-png", action="store_true"); cd.add_argument("--scale", type=int, default=2)
     a = ap.parse_args()
     if a.cmd == "verify": sys.exit(0 if verify(a.receipt) else 1)
     if a.cmd == "doctor": sys.exit(1 if doctor(a.url, parse_extra(a.extra), a.model)["blocked"] else 0)
-    if a.cmd == "table": return table(a.folder)
+    if a.cmd == "table": return table(a.folder, a.tier)
     if a.cmd == "workload": return export_workload(a.out)
     if a.cmd == "card": return card(a.receipt, a.out, not a.no_png, a.scale)
     rec = Run(a).go()

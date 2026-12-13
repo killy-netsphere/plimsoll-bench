@@ -5,7 +5,7 @@ They cover the parts a receipt's honesty rests on: a whole run against the stand
 edited receipt, each cheat being caught, the weight-header readers (GGUF and safetensors), the bandwidth ceiling's grades,
 the AMD reader against a file tree laid out as the amdgpu driver lays it out, and every published receipt in results/.
 """
-import contextlib, glob, io, json, os, struct, subprocess, sys, tempfile, threading, unittest
+import contextlib, glob, io, json, os, shutil, struct, subprocess, sys, tempfile, threading, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
@@ -82,12 +82,34 @@ class WholeRun(unittest.TestCase):
 
 
 class Cheats(unittest.TestCase):
+    def setUp(self): self.tmp = tempfile.mkdtemp(); self.eng = None
+    def tearDown(self):
+        if self.eng: self.eng.__exit__()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+    def url_loop(self, n): self.eng = Engine(loop=n); return self.eng.__enter__()
+
     def _void(self, **cheat):
         with tempfile.TemporaryDirectory() as tmp, Engine(**cheat) as url: return " | ".join(run(url, tmp)[1]["void"] or [])
 
     def test_replayed_generation_is_void(self): self.assertIn("identical outputs", self._void(replay=True))
     def test_wrong_answers_are_void(self): self.assertIn("canary", self._void(wrong=True))
     def test_prefill_served_from_cache_is_void(self): self.assertIn("served from cache", self._void(cached=True))
+    def test_a_server_that_keeps_looping_is_void(self): self.assertIn("degenerate output", " | ".join(run(self.url_loop(10 ** 6), self.tmp, "--gen", "160")[1]["void"] or []))
+
+    def test_one_looping_answer_gets_one_re_run_and_says_so(self):
+        rec = run(self.url_loop(1), self.tmp, "--gen", "160")[1]
+        self.assertFalse(rec["void"])
+        self.assertTrue(any("degenerate" in n for c in rec["cells"] for n in c["notes"]))
+
+
+class FullTier(unittest.TestCase):
+    def test_a_refusal_under_load_is_not_a_wrong_answer(self):
+        """A single-stream server that answers "503 busy" to simultaneous requests is slow, not corrupt: no VOID for that."""
+        with tempfile.TemporaryDirectory() as tmp, Engine(busy=True) as url:
+            rec = run(url, tmp, "--tier", "full", "--max-conc", "2")[1]
+        cc = rec["canary_concurrent"]
+        self.assertGreater(cc["refused"], 0); self.assertNotIn("echo canary failed under concurrency", rec["void"] or [])
+        self.assertTrue(all(i["pass"] for i in cc["items"] if not i.get("refused")))
 
 
 def write_gguf(path, tensors, kv=()):
@@ -153,6 +175,13 @@ class Weights(unittest.TestCase):
         w = P.weights_active_bytes(d, "python -m sglang.launch_server --model-path /m --quantization fp8 --port 30000")
         self.assertEqual(w["active_bytes"], 300000 + 64); self.assertEqual(w["active_bytes_on_disk"], 600064); self.assertEqual(w["loaded_as"], "FP8 at load")
         self.assertNotIn("loaded_as", P.weights_active_bytes(d, "vllm serve /m --dtype bfloat16"))   # already 2 bytes a weight: nothing to shrink
+
+    def test_per_layer_lookup_tables_are_not_read_every_step(self):
+        d = os.path.join(self.tmp, "ng"); os.makedirs(d)
+        write_safetensors(os.path.join(d, "model.safetensors"), [("model.layers.0.ple.ple_embedding.ngram_embedding.shard_0.weight", 900000, "U8"),
+                          ("model.layers.0.mlp.experts.0.up_proj.weight", 64000, "U8"), ("model.layers.0.attn.q.weight", 1000, "BF16"), ("lm_head.weight", 1000, "BF16")])
+        json.dump({"text_config": {"num_experts": 64, "num_experts_per_tok": 8}}, open(os.path.join(d, "config.json"), "w"))
+        self.assertEqual(P.weights_active_bytes(d)["active_bytes"], 8000 + 2000)
 
     def test_packed_format_is_named_from_the_config(self):
         d = os.path.join(self.tmp, "q"); os.makedirs(d)

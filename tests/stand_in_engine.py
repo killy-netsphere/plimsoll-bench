@@ -15,7 +15,7 @@ WORDS = ("harbour lantern copper meadow signal orbit thread canyon velvet ember 
          "marble tundra cobalt saffron ripple granite hollow summit drift kernel beacon fathom gossamer lattice").split()
 PREFILL_TOK_S, DECODE_S_PER_TOK, CTX = 400000, 0.002, 40000
 BUSY = threading.Lock()
-CHEAT = {"replay": False, "wrong": False, "cached": False, "busy": False}                   # the tests switch these on to prove each one is caught
+CHEAT = {"replay": False, "wrong": False, "cached": False, "busy": False, "loop": 0}                   # the tests switch these on to prove each one is caught
 
 
 def answer(q, n):
@@ -29,6 +29,8 @@ def answer(q, n):
     for fq, fa in FACTS:
         if q.startswith(fq): return [fa]
     r = random.Random(0 if CHEAT["replay"] else zlib.crc32(q.encode()))   # replay: the same text whatever was asked
+    if CHEAT["loop"] and n >= 128 and " decode_" in q[:80]:                                         # loop: this many long answers get stuck on one word, each differently
+        CHEAT["loop"] -= 1; return [r.choice(WORDS) + " "] * n
     return [r.choice(WORDS) + " " for _ in range(n)]
 
 

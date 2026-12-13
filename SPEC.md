@@ -98,7 +98,9 @@ A speed number from a body producing wrong tokens is not a speed number.
    "busy") is counted apart as *refused*: only an answer that comes back wrong fails. If every concurrent request is
    refused, the check is listed as weakened, not passed.
 
-Canary fail or any degenerate rep → the receipt is `VOID`.
+A cell with a degenerate rep is run again once, in full, and its rows carry a note saying so (a small model at
+temperature 1 loops now and then: 1 run in 5 on a 4B model at 32K depth in the lab). Canary fail, or a degenerate
+rep in the re-run → the receipt is `VOID`.
 
 ## 5b. Conformance — the doctor runs first
 
@@ -151,7 +153,7 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
 
 ## 6. Conditions that void a receipt
 
-Canary fail · a degenerate rep · a cold-prefill rep served from cache (after its one re-run) · identical outputs for
+Canary fail · a degenerate rep (after its one re-run) · a cold-prefill rep served from cache (after its one re-run) · identical outputs for
 different prompts · a decode cell above 16× the bandwidth roofline · the web runner's measuring worker stalled in more than 10% of
 requests (or in every rep of a cell) · the request settings changed mid-run. A
 *blocked* doctor result produces no receipt at all. VOID receipts are kept and published as VOID;

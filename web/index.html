@@ -449,14 +449,16 @@ async function run() {
       if (cl.kind === "cached") o.prefix_cached = med(rs.map(r => r.prefix_tokens_cached));
       o.noisy = !!(m && q3 != null && (q3 - q1) / m > 0.10); return o; });
     let summ = summarise();
-    for (const s of summ.filter(x => x.noisy)) { const cl = cells.find(x => x.id === s.id); log(`re-running noisy cell ${cl.id}`); V.unpoint(cl);
+    for (const s of summ.filter(x => x.noisy || x.flags.includes("degenerate"))) { const deg = s.flags.includes("degenerate");
+      const cl = cells.find(x => x.id === s.id); log(`re-running ${deg ? "cell with a degenerate rep" : "noisy cell"} ${cl.id}`); V.unpoint(cl);
       for (let i = rows.length - 1; i >= 0; i--) if (rows[i].cell === cl.id) rows.splice(i, 1);
-      for (let rep = 0; rep < REPS; rep++) await doCell(cl, rep); }
+      for (let rep = 0; rep < REPS; rep++) await doCell(cl, rep);
+      if (deg) for (const r of rows) if (r.cell === cl.id && !r.note) r.note = "re-run: the first pass had a degenerate rep"; }
     summ = summarise();
     const seen = {}; for (const r of rows) if (r.out_sha) (seen[r.out_sha] = seen[r.out_sha] || []).push(`${r.cell} r${r.rep}`);
     const dup = Object.values(seen).filter(v => v.length > 1);
     if (dup.length) voidReasons.push("identical outputs for different prompts (replayed or cached generation): " + dup.slice(0, 3).map(v => v.join(" = ")).join("; "));
-    for (const s of summ) { if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id}`);
+    for (const s of summ) { if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id} (again after its one re-run)`);
       if (s.flags.includes("cached") && s.n < s.of) voidReasons.push(`cold prefill served from cache in ${s.id}`); }
     const wk = await guardStop(), nSt = rows.filter(r => r.flag === "stalled").length;
     if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);

@@ -57,7 +57,20 @@ speculation above that ceiling stays valid but is printed on the card and the la
 Receipts for every row are in [results/](results/), each made by the CLI in this repository on the machine named, and
 re-verified by CI on every change.
 
-The first reference receipts are being added.
+| GPU | engine | model (weights) | tier | decode tok/s @0 | decode, deepest | prefill tok/s, deepest | first token | of memory ceiling | canary | receipt |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2× RTX PRO 6000 Blackwell Workstation Edition | llama.cpp b12627-225a5345b | qwen3.8-27b-q5km (Q5_K) | full | 69 | 58 @65.4K | 6.1K @65.4K | 115 ms | 0.36× | 16/16 | [#6549cc](results/pro6000x2-llamacpp-qwen38-27b-q5km-layersplit.json) |
+| GB10 | vllm 0.1.dev21830+g8244d1c44.d20261102 | qwen3.8-flash-next (mixed precision) | full | 35 | 35 @65.7K | 2.3K @131.2K | 312 ms | 0.92× | 16/16 | [#af2013](results/spark-gb10-vllm-qwen38-flash-next.json) |
+| H200 NVL | sglang 0.0.0.dev0+qwen38.27b.g561c8f3 | qwen3.8-27b (BF16, FP8 at load) | full | 191 | 167 @65.5K | 4.9K @131.2K | 25 ms | 1.34× | 16/16 | [#f50f06](results/h200-sglang-qwen38-27b-fp8-dflash.json) |
+| RTX 3090 | llama.cpp b10133-ff067f76d | qwen3.8-27b (Q4_K) | full | 41 | 35 @32.6K | 1.1K @32.6K | 343 ms | 0.72× | 16/16 | [#1b77a5](results/rtx3090-llamacpp-qwen38-27b-q4km.json) |
+| RTX 5070 | llama.cpp b10794-f9f09f02c | gemma-4-E4B-it-Q4_0.gguf (Q4_0) | full | 125 | 99 @32.6K | 5.2K @32.6K | 82 ms | 0.57× | 16/16 | [#cadb1d](results/rtx5070-llamacpp-gemma4-e4b-q4_0-windows.json) |
+| RTX 5080 | llama.cpp b1-c7fc509 | gemma-4-12b (Q4_0) | full | 96 | 85 @32.6K | 4.3K @32.6K | 89 ms | 0.69× | 16/16 | [#8850e1](results/rtx5080-llamacpp-gemma4-12b-q4_0.json) |
+| RTX 5090 | ingine | inkling-2-mini (NVFP4) | full | 412 | 342 @65.6K | 9.1K @131.1K | 35 ms | 1.01× | 16/16 | [#dffa09](results/rtx5090-ingine-inkling2-mini-nvfp4.json) |
+| RTX PRO 4500 Blackwell Server Edition | llama.cpp b0-unknown | qwen38 (Q5_K) | full | 35 | 29 @65.4K | 1.1K @65.4K | 328 ms | 0.82× | 16/16 | [#fb52bd](results/pro4500-llamacpp-qwen38-27b-q5km.json) |
+| RTX PRO 6000 Blackwell Workstation Edition | sglang 0.0.0.dev1+inkling2 | inkling2-mini (NVFP4) | full | 209 | 180 @65.6K | 13.6K @131.1K | 44 ms | 0.58× | 16/16 | [#a45418](results/pro6000-sglang-inkling2-mini-nvfp4.json) |
+
+Repeat runs, the browser runner's receipts, run-to-run spread and the three cases where the first rules voided a healthy
+server are in [results/README.md](results/README.md).
 
 Not yet run by anyone we know of: a real AMD Radeon card (the AMD reader is written from the kernel's documentation and
 is tested here only against a copy of the driver's file layout), Apple Silicon, Intel Arc, Ollama, LM Studio, and Safari
