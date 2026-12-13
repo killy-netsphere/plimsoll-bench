@@ -1,0 +1,1244 @@
+#!/usr/bin/env python3
+"""Plimsoll v0.1 — decode/prefill speed standard, reference CLI. Standard library only.
+
+    python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra JSON] [--out receipt.json]
+    python plimsoll.py verify receipt.json        # recompute every reading from the rep rows
+
+The rules live in SPEC.md; this file is their reference implementation. A rule broken during a run stamps the
+receipt VOID with the reason — it is never silently corrected.
+"""
+import argparse, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.parse, urllib.request, zlib
+
+SPEC = "0.1"
+VOCAB = ("ledger lantern harbor quartz orbit meadow cipher anvil willow ember canyon falcon velvet prism tundra galleon thistle "
+         "mosaic beacon ridge saffron glacier compass kestrel marble harvest cobalt juniper atlas tide furnace lattice").split()
+TOPICS = ["tidal power", "the printing press", "coral reefs", "railway signalling", "bread fermentation", "volcanic islands",
+          "medieval guilds", "radio astronomy", "glass blowing", "honeybee colonies", "suspension bridges", "the silk road",
+          "desert irrigation", "clock escapements", "monsoon seasons", "paper making", "lighthouse optics", "glacier retreat",
+          "chess openings", "wind turbines", "cave paintings", "postal systems", "salt production", "submarine cables",
+          "orchard grafting", "typewriters", "the water cycle", "canal locks", "bird migration", "steam locomotives",
+          "cartography", "beekeeping tools", "solar sails", "rice terraces", "telegraph codes", "bookbinding",
+          "tea cultivation", "the abacus", "sundials", "river deltas", "pottery kilns", "satellite orbits",
+          "dairy farming", "wool spinning", "earthquake detection", "airship design", "lens grinding", "seed banks",
+          "jazz improvisation", "dam construction", "fishing nets", "comet tails", "library catalogues", "ice cores",
+          "bicycle gears", "perfume distillation", "lunar tides", "weather balloons", "stained glass", "mountain passes",
+          "harbor cranes", "spice trade", "garden mazes", "ship navigation"]
+LANGS = ["French", "Spanish", "German", "Japanese", "Korean", "Portuguese", "Italian", "Chinese"]
+ASPECTS = ["its history", "how it works", "its economics", "the people involved", "common failures", "future directions",
+           "environmental effects", "safety", "how it is measured", "regional differences", "the tools used", "a day in the life",
+           "the biggest misconceptions", "the key numbers", "teaching it to beginners", "what changed in the last century"]
+# Decode prompts are GENERATED per run from a secret seed (SPEC 5c): topic x aspect x anchors (a 4-digit number and two
+# words the reply must use). The pool is public; the draw is not known until the run starts, so outputs cannot be
+# precomputed or memorised, and a drafter tuned to the pool gains only what any good drafter gains.
+TEMPLATES = {
+    "prose": "Write a long, detailed essay about {topic}, focusing on {aspect}. Somewhere in it, mention the number {num} and the words '{w1}' and '{w2}'.",
+    "code": "Write a complete, well-commented Python module that simulates {topic}, focusing on {aspect}, with classes, functions and unit tests. Use the constant {num} and name one variable {w1}_{w2}.",
+    "json": "Produce a JSON array of 40 detailed records about {topic}, focusing on {aspect}; each record has id, name, year, location, description and tags. Include the number {num} and the tags '{w1}' and '{w2}' somewhere.",
+    "multilingual": "Write a long, detailed explanation of {topic}, focusing on {aspect}, in {lang}. Mention the number {num} and the words '{w1}' and '{w2}' (keep those two words in English).",
+}
+CLASS_NAMES = list(TEMPLATES)
+FACTS = [("What is the capital of Japan?", "tokyo"), ("What is the capital of France?", "paris"), ("What is the capital of Italy?", "rome"),
+         ("What is the capital of Egypt?", "cairo"), ("What is the capital of Canada?", "ottawa"), ("What is the capital of Australia?", "canberra"),
+         ("What is the capital of Kenya?", "nairobi"), ("What is the capital of Norway?", "oslo"), ("What is the chemical symbol for gold?", "au"),
+         ("What is the chemical symbol for silver?", "ag"), ("What is the chemical symbol for iron?", "fe"), ("What is the chemical symbol for sodium?", "na"),
+         ("Which planet is the largest in our solar system?", "jupiter"), ("Which planet is called the red planet?", "mars"),
+         ("How many days are in a leap year? Answer as digits.", "366"), ("How many legs does a spider have? Answer as digits.", "8"),
+         ("How many hours are in a day? Answer as digits.", "24"), ("At what temperature in Celsius does water boil at sea level? Answer as digits.", "100"),
+         ("What is the smallest prime number? Answer as digits.", "2"), ("How many sides does a hexagon have? Answer as digits.", "6"),
+         ("Who wrote Hamlet? Answer with the surname.", "shakespeare"), ("What language is mainly spoken in Brazil?", "portuguese"),
+         ("On which continent is Kenya?", "africa"), ("What is the largest ocean on Earth?", "pacific")]
+GEN_VERSION = "gen-2"   # bump when the generators below change; it is part of the workload sha
+
+def gen_prompt(cls, r):
+    t, a = r.randrange(len(TOPICS)), r.randrange(len(ASPECTS)); num = r.randint(1000, 9999)
+    w1, w2 = r.sample(VOCAB, 2); lang = LANGS[r.randrange(len(LANGS))]
+    q = TEMPLATES[cls].format(topic=TOPICS[t], aspect=ASPECTS[a], num=num, w1=w1, w2=w2, lang=lang)
+    return q, f"{cls}:t{t}:a{a}:{num}:{w1},{w2}" + (f":{lang}" if cls == "multilingual" else "")
+
+def gen_canary(r):
+    """16 items drawn fresh per run: 8 random echo strings, 4 random sums/products, 4 facts from a pool of 24."""
+    W = [w.upper() for w in VOCAB]; items = []
+    fmts = [lambda: f"{r.choice(W)}-{r.randint(1000, 9999)}-{r.choice(VOCAB)}-{r.choice(W)}",
+            lambda: f"{r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)}",
+            lambda: "".join(r.choice("abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789#!") for _ in range(11)),
+            lambda: f"{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()} {r.randint(100, 999)}"]
+    for k in range(8):
+        s_ = fmts[k % 4](); items.append({"kind": "echo", "q": f"Repeat exactly, with nothing else: {s_}", "a": s_})
+    a, b = r.randint(12, 99), r.randint(12, 99); items.append({"kind": "arith", "q": f"What is {a} multiplied by {b}? Reply with the number only.", "a": str(a * b)})
+    a, b = r.randint(100, 999), r.randint(100, 999); items.append({"kind": "arith", "q": f"What is {a} plus {b}? Reply with the number only.", "a": str(a + b)})
+    a, b = r.randint(500, 999), r.randint(100, 499); items.append({"kind": "arith", "q": f"What is {a} minus {b}? Reply with the number only.", "a": str(a - b)})
+    a = r.randint(11, 40); items.append({"kind": "arith", "q": f"What is {a} squared? Reply with the number only.", "a": str(a * a)})
+    for q, ans in r.sample(FACTS, 4):   # gen-2: a digits item asks for the number, not "one word" (a model answered "Six")
+        items.append({"kind": "fact", "q": q + (" Reply with the number only." if ans.isdigit() else " Reply with one word."), "a": ans})
+    return items
+
+PREFILL_GRID = [1024, 4096, 16384, 32768, 65536, 131072]
+DECODE_GRID = [0, 16384, 32768, 65536]
+WORKLOAD_SHA = hashlib.sha256(json.dumps([GEN_VERSION, VOCAB, TOPICS, LANGS, ASPECTS, TEMPLATES, FACTS, PREFILL_GRID, DECODE_GRID],
+                                         sort_keys=True).encode()).hexdigest()[:16]
+CONC_GRID = [1, 2, 4, 8, 16, 32, 64]
+try: CLIENT_SHA = hashlib.sha256(open(os.path.abspath(__file__), "rb").read().replace(b"\r\n", b"\n")).hexdigest()[:16]   # which copy of this file made a receipt
+except OSError: CLIENT_SHA = None
+
+
+# ---------------------------------------------------------------- helpers
+def med(v):
+    v = sorted(x for x in v if x is not None)
+    if not v: return None
+    n = len(v); return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+def quant(v, q):
+    v = sorted(x for x in v if x is not None)
+    if not v: return None
+    k = (len(v) - 1) * q; f = math.floor(k); c = min(f + 1, len(v) - 1)
+    return v[f] + (v[c] - v[f]) * (k - f)
+
+def filler(words, seed):
+    r = random.Random(seed); out = []; n = 0
+    while n < words:
+        k = min(r.randint(8, 16), words - n)
+        s = " ".join(r.choice(VOCAB) for _ in range(k)); out.append(s[0].upper() + s[1:] + "."); n += k
+    return " ".join(out)
+
+def degenerate(text):
+    if len(text) < 400: return False
+    return len(zlib.compress(text.encode("utf-8", "replace"))) / len(text.encode("utf-8", "replace")) < 0.15
+
+def http_json(url, body=None, timeout=10):
+    req = urllib.request.Request(url, json.dumps(body).encode() if body is not None else None,
+                                 {"Content-Type": "application/json"} if body is not None else {})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read())
+
+def try_json(url, body=None, timeout=5):
+    try: return http_json(url, body, timeout)
+    except Exception: return None
+
+def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ---------------------------------------------------------------- request settings (--extra)
+# Keys the bench itself sets on every request. Merged from --extra they would silently change what is measured
+# (a max_tokens or stop cuts decode short, stream:false kills per-token timing, a fixed seed or model overrides the run's own),
+# so they are refused, in the CLI and the web runner alike.
+RESERVED_KEYS = ("model", "messages", "prompt", "max_tokens", "max_completion_tokens", "n_predict", "stream", "stream_options",
+                 "n", "seed", "stop", "best_of", "echo")
+STANDARD_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # the web runner's recommended preset
+
+def parse_extra(s):
+    if not s: return {}
+    try: v = json.loads(s)
+    except json.JSONDecodeError as e: sys.exit(f"--extra is not valid JSON: {e}. Example: --extra '{json.dumps(STANDARD_SAMPLING)}'")
+    if not isinstance(v, dict): sys.exit("--extra must be a JSON object, e.g. {\"temperature\": 1.0}")
+    bad = [k for k in v if k in RESERVED_KEYS]
+    if bad: sys.exit(f"--extra may not set {', '.join(bad)}: the bench sets these itself on every request. "
+                     "Pass only sampling and thinking settings (temperature, top_p, top_k, chat_template_kwargs, reasoning_effort, ...).")
+    return v
+
+
+# ---------------------------------------------------------------- the one measured request
+class Client:
+    def __init__(self, url, model, extra):
+        self.url, self.model, self.extra = url.rstrip("/"), model, extra
+
+    def chat(self, content, max_tokens, seed):
+        body = {"model": self.model, "messages": [{"role": "user", "content": content}], "max_tokens": max_tokens,
+                "stream": True, "stream_options": {"include_usage": True}, "seed": seed}
+        body.update(self.extra)
+        req = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; gaps = []; text = []; vis = []; finish = None; rkey = None
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:") or line == "data: [DONE]": continue
+                ev = json.loads(line[5:])
+                usage = ev.get("usage") or usage; timings = ev.get("timings") or timings
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}; finish = ch.get("finish_reason") or finish
+                    rkey = rkey or next((k for k in ("reasoning_content", "reasoning") if d.get(k)), None)
+                    c, rc = d.get("content") or "", d.get("reasoning_content") or d.get("reasoning") or ""
+                    if c or rc:
+                        now = time.perf_counter()
+                        if last is not None: gaps.append(now - last)
+                        first = first if first is not None else now; last = now; events += 1; text.append(rc + c); vis.append(c)
+        u = usage or {}
+        cached = (timings or {}).get("cache_n")
+        if cached is None: cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+        return {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"), "cached": cached,
+                "_usage_seen": usage is not None, "_cache_seen": cached is not None, "_rkey": rkey,
+                "t0": t0, "first": first, "last": last, "ttft_ms": None if first is None else round((first - t0) * 1000, 2),
+                "decode_s": None if first is None else last - first, "events": events, "finish": finish,
+                "gap_p50_ms": round(quant(gaps, .5) * 1000, 2) if gaps else None, "gap_p99_ms": round(quant(gaps, .99) * 1000, 2) if gaps else None,
+                "server": {k: (timings or {}).get(k) for k in ("prompt_per_second", "predicted_per_second")} if timings else None,
+                "_text": "".join(text), "_visible": "".join(vis)}
+
+
+# ---------------------------------------------------------------- server discovery + hardware (read, never guessed)
+def endpoint_class(host):
+    """loopback | own-address | remote. An address is this machine's own if a socket can be bound to it."""
+    import socket
+    if host in ("127.0.0.1", "localhost", "::1"): return "loopback"
+    try:
+        for fam, _, _, _, sa in socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM):
+            sk = socket.socket(fam, socket.SOCK_DGRAM)
+            try: sk.bind((sa[0], 0)); return "own-address"
+            except OSError: pass
+            finally: sk.close()
+    except OSError: pass
+    return "remote"
+
+_IP = re.compile(r"(?<![\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)")
+_HOME = re.compile(r"(/home/|/Users/|[A-Za-z]:[\\/]+Users[\\/]+)[^/\\\s\"']+")
+
+def mask(o, host=None):
+    """Every string inside o with network addresses and home-folder user names replaced. The endpoint's own host name,
+    any IPv4 address except 127.0.0.1 and 0.0.0.0 -> <host>; /home/NAME, /Users/NAME, C:\\Users\\NAME -> the same with <user>.
+    Nothing a reading or a check depends on is touched: ports, flags, file names and model names stay."""
+    if isinstance(o, dict): return {k: mask(v, host) for k, v in o.items()}
+    if isinstance(o, list): return [mask(v, host) for v in o]
+    if not isinstance(o, str): return o
+    if host and host not in ("127.0.0.1", "localhost", "::1"): o = o.replace(host, "<host>")
+    return _HOME.sub(lambda m: m.group(1) + "<user>", _IP.sub("<host>", o))
+
+def discover(url):
+    info = {"url": url}
+    props = try_json(url + "/props")
+    models = try_json(url + "/v1/models")
+    if models is None: sys.exit(f"cannot reach {url}/v1/models")
+    m0 = (models.get("data") or [{}])[0]
+    info["model"] = m0.get("id"); info["ctx_limit"] = m0.get("max_model_len")
+    if props and props.get("build_info"):
+        info["engine"] = "llama.cpp"; info["engine_build"] = props.get("build_info")
+        info["ctx_limit"] = (props.get("default_generation_settings") or {}).get("n_ctx") or info["ctx_limit"]
+        info["model_path"] = props.get("model_path"); info["slots"] = props.get("total_slots")
+        if props.get("chat_template"): info["chat_template_sha"] = hashlib.sha256(props["chat_template"].encode()).hexdigest()[:12]
+    else:
+        sg = try_json(url + "/get_server_info") or try_json(url + "/server_info")
+        ver = try_json(url + "/version")
+        if sg and (sg.get("version") or sg.get("context_length")):
+            info["engine"] = "sglang"; info["engine_build"] = sg.get("version"); info["ctx_limit"] = sg.get("context_length") or info["ctx_limit"]
+            info["model_path"] = sg.get("model_path")
+        elif ver and ver.get("version"):
+            info["engine"] = "vllm"; info["engine_build"] = ver.get("version"); info["model_path"] = m0.get("root")
+        else:
+            info["engine"] = m0.get("owned_by") or "unknown"
+    info["ctx_limit_source"] = "server" if info.get("ctx_limit") else None
+    # "loopback" (the key's first name) means the server is on THIS machine: a loopback address, or one of the machine's own
+    # addresses (a server bound to its LAN address is just as local, and its hardware is just as readable).
+    info["endpoint"] = endpoint_class(urllib.parse.urlparse(url).hostname)
+    info["loopback"] = info["endpoint"] != "remote"
+    if not info["loopback"]:
+        rtt = []
+        for _ in range(9):
+            t = time.perf_counter(); try_json(url + "/v1/models"); rtt.append((time.perf_counter() - t) * 1000)
+        info["rtt_ms_median"] = round(med(rtt), 2)
+    return info
+
+def doctor(url, extra, model=None, quiet=False):
+    """Probe the endpoint BEFORE measuring and say which rules this engine lets Plimsoll enforce.
+    blocked  = a rule cannot be applied at all -> no run.  weakened = the run goes ahead, the receipt says what was not checked."""
+    info = discover(url); cl = Client(url, model or info["model"] or "default", extra); out = []
+    def add(rule, status, detail): out.append({"rule": rule, "status": status, "detail": detail})
+    nonce = f"{time.time_ns():x}"
+    try:
+        dr = random.Random(); m = cl.chat(f"[plimsoll doctor {nonce} a]\n" + gen_prompt("prose", dr)[0], 256, 1)
+    except Exception as e:
+        add("streaming chat completions", "blocked", f"POST /v1/chat/completions failed: {str(e)[:160]}")
+        return {"engine": info, "checks": out, "blocked": True}
+    add("streaming chat completions", "ok" if m["events"] >= 2 else "blocked",
+        f"{m['events']} streamed deltas" + ("" if m["events"] >= 2 else " — TTFT and decode cannot be separated"))
+    if not m["_usage_seen"] or m["prompt_tokens"] is None:
+        add("depth read back (usage.prompt_tokens)", "blocked", "the stream carries no usage block even with stream_options.include_usage; depth cannot be read back from the server")
+    else:
+        add("depth read back (usage.prompt_tokens)", "ok", f"usage at stream end: {m['prompt_tokens']} prompt / {m['completion_tokens']} completion tokens")
+    if m["completion_tokens"] and m["events"]:
+        tpe = m["completion_tokens"] / m["events"]
+        add("decode timing per token", "ok" if tpe < 1.05 else "info",
+            f"{tpe:.2f} tokens per streamed event" + ("" if tpe < 1.05 else " — the engine streams bursts (speculative decoding?); event gaps are per burst, decode rate is unaffected"))
+    add("reasoning stream field", "info", f"'{m['_rkey']}'" if m["_rkey"] else "no reasoning deltas seen with these settings")
+    # cache: is the cached-token count reported, and does a repeat get reused?
+    body = f"[plimsoll doctor {nonce} cache]\n" + filler(1500, 77) + "\n\nSummarise the text above in one line."
+    c1 = cl.chat(body, 8, 2); c2 = cl.chat(body, 8, 2)
+    if not c2["_cache_seen"]:
+        add("cold prefill proven uncached", "weakened", "no cached-token count in the response (neither timings.cache_n nor usage.prompt_tokens_details.cached_tokens); prefill stays cold by construction (unique first line), but it cannot be PROVEN per rep")
+    else:
+        reuse = (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1)
+        add("cold prefill proven uncached", "ok", f"cached count reported ({c2['cached']} of {c2['prompt_tokens'] or '?'} on a repeat; prefix reuse {'present' if reuse else 'absent'})")
+    add("cached-prefill cell (agent turn)", "ok" if c2["_cache_seen"] and (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1) else "weakened",
+        "prefix reuse measurable" if c2["_cache_seen"] and (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1) else "no prefix reuse seen or not reported; the agent-turn figure will be left blank")
+    add("context limit", "ok" if info.get("ctx_limit") else "weakened",
+        f"{info['ctx_limit']} tokens, read from the server" if info.get("ctx_limit") else "the server does not report it; the run assumes 32768 unless you pass --max-depth, and the card says so")
+    add("engine identity", "ok" if info.get("engine") not in (None, "unknown") and info.get("engine_build") else "weakened",
+        f"{info.get('engine')} {info.get('engine_build') or '(no build reported)'}" + ("" if info.get("loopback") else " — remote endpoint: hardware and launch argv cannot be read"))
+    # concurrency: do two streams overlap?
+    res = [None, None]
+    qs = [gen_prompt("prose", random.Random())[0] for _ in range(2)]
+    def one(i): res[i] = cl.chat(f"[plimsoll doctor {nonce} conc {i}]\n" + qs[i], 96, 3 + i)
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(2)]; [t.start() for t in ts]; [t.join() for t in ts]
+    if all(r and r["first"] is not None for r in res):
+        ov = res[0]["first"] < res[1]["last"] and res[1]["first"] < res[0]["last"]
+        add("concurrent streams", "ok" if ov else "info", "two streams overlap (the server batches)" if ov else "the server ran two streams one after the other; the concurrency curve will be flat")
+    blocked = any(c["status"] == "blocked" for c in out)
+    if not quiet:
+        print(f"\nPlimsoll Bench doctor · {url} · {info.get('engine')} {info.get('engine_build') or ''} · {cl.model}\n")
+        mark = {"ok": "  ok      ", "weakened": "  WEAKENED", "blocked": "  BLOCKED ", "info": "  info    "}
+        for c in out: print(f"{mark[c['status']]}  {c['rule']:<38} {c['detail']}")
+        print("\n" + ("BLOCKED: this endpoint cannot carry a Plimsoll receipt until the blocked rules are met." if blocked else
+                      "Runnable. Weakened rules are stamped into the receipt and shown on the card." if any(c["status"] == "weakened" for c in out) else "Runnable: every rule can be enforced."))
+    return {"engine": info, "checks": out, "blocked": blocked}
+
+
+def run_cmd(argv, timeout=15):
+    try: return subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception: return ""
+
+def _cmdline(pid):
+    try: return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except Exception: return None
+
+def server_proc(port):
+    """(pid, argv, how it was found) of the process listening on the port — read from the OS, never from a container name
+    or compose file. Linux: `ss` names the pid only for the caller's own processes, so a server run by another user (a
+    container's root) is found by its command line instead: the one process whose argv names this port."""
+    if platform.system() == "Windows":
+        out = run_cmd(["powershell", "-NoProfile", "-Command",
+                       f"$p=(Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue|Select -First 1).OwningProcess;"
+                       f"if($p){{\"$p|\"+(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine}}"]).strip()
+        pid, _, argv = out.partition("|")
+        return (pid or None, argv or None, "listening socket") if out else (None, None, None)
+    out = run_cmd(["ss", "-ltnpH", f"sport = :{port}"])
+    m = re.search(r'pid=(\d+)', out)
+    if m:
+        pid = m.group(1)
+        try: comm = open(f"/proc/{pid}/comm").read().strip()
+        except Exception: comm = ""
+        if comm == "docker-proxy" and shutil.which("docker"):
+            cid = run_cmd(["docker", "ps", "-q", "--filter", f"publish={port}"]).split()
+            if cid:
+                pid = run_cmd(["docker", "inspect", "-f", "{{.State.Pid}}", cid[0]]).strip() or pid
+        return pid, _cmdline(pid), "listening socket"
+    if shutil.which("docker"):                                                # a published container port: docker knows which container
+        cid = run_cmd(["docker", "ps", "-q", "--filter", f"publish={port}"]).split()
+        if len(cid) == 1:
+            top = run_cmd(["docker", "inspect", "-f", "{{.State.Pid}}", cid[0]]).strip()
+            if top.isdigit():                                                 # PID 1 may be an entrypoint shell or init: prefer a child that names a model
+                tree = sorted(proc_tree(top), key=int)
+                best = next((x for x in tree if re.search(r"(?:^|\s)(?:-m|--model|--model-path|--model-dir|serve)\s", _cmdline(x) or "")), top)
+                return best, _cmdline(best), "docker's published port"
+    pat = re.compile(r"(?:--port|--api-port|-p)[ =]%d(?!\d)" % port)
+    hits = []
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if d.isdigit() and d != str(os.getpid()):
+            c = _cmdline(d)
+            if c and pat.search(c) and "docker-init" not in c.split(" ")[0] and "plimsoll" not in c: hits.append((d, c))
+    if len({c for _, c in hits}) == 1:                                        # one server, possibly with worker processes of the same argv
+        return min(hits, key=lambda x: int(x[0]))[0], hits[0][1], "command line naming the port"
+    return None, None, None
+
+def server_argv(port): return server_proc(port)[1]
+
+def proc_tree(pid):
+    """pid and every descendant (engines fork workers that hold the GPU), from /proc."""
+    kids = {}
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if d.isdigit():
+            try: kids.setdefault(open(f"/proc/{d}/stat").read().rsplit(")", 1)[1].split()[1], []).append(d)
+            except Exception: pass
+    out, todo = set(), [str(pid)]
+    while todo:
+        x = todo.pop()
+        if x not in out: out.add(x); todo += kids.get(x, [])
+    return out
+
+def server_gpus(pid):
+    """Indices of the NVIDIA GPUs the server process (or a worker of it) holds memory on, or None if that cannot be read."""
+    if not pid or not shutil.which("nvidia-smi"): return None
+    tree = proc_tree(pid) if os.path.isdir("/proc") else {str(pid)}
+    uu = {v[1].strip() for v in (l.split(",") for l in run_cmd(["nvidia-smi", "--query-compute-apps=pid,gpu_uuid", "--format=csv,noheader"]).splitlines())
+          if len(v) >= 2 and v[0].strip() in tree}
+    idx = sorted(v[0].strip() for v in (l.split(",") for l in run_cmd(["nvidia-smi", "--query-gpu=index,uuid", "--format=csv,noheader"]).splitlines())
+                 if len(v) >= 2 and v[1].strip() in uu)
+    return idx or None
+
+def docker_mounts(pid):
+    """Mount table of the container the process runs in ([] if it is not in one)."""
+    if not pid or not shutil.which("docker") or not os.path.isdir("/proc"): return []
+    anc, x = set(), str(pid)
+    while x and x != "0" and x not in anc:
+        anc.add(x)
+        try: x = open(f"/proc/{x}/stat").read().rsplit(")", 1)[1].split()[1]
+        except Exception: break
+    for cid in run_cmd(["docker", "ps", "-q"]).split():
+        cp, _, mj = run_cmd(["docker", "inspect", "-f", "{{.State.Pid}}|{{json .Mounts}}", cid]).strip().partition("|")
+        if cp in anc:
+            try: return json.loads(mj or "[]")
+            except ValueError: return []
+    return []
+
+def hf_cache_path(repo, argv, pid):
+    """A Hugging Face repo id ('org/name') -> its snapshot folder in the local cache: the server's own cache if it runs in
+    a container (through its mounts), else $HF_HOME or ~/.cache/huggingface. The --revision in the argv, else the newest."""
+    if not repo or not re.fullmatch(r"[\w.\-]+/[\w.\-]+", repo): return None
+    roots = [m.get("Source") for m in docker_mounts(pid) if "huggingface" in (m.get("Destination") or "")]
+    roots += [os.environ.get("HF_HOME"), os.path.expanduser("~/.cache/huggingface")]
+    rev = re.search(r"--revision[ =](\S+)", argv or "")
+    for r in [x for x in roots if x]:
+        for hub in (os.path.join(r, "hub"), r):
+            snaps = os.path.join(hub, "models--" + repo.replace("/", "--"), "snapshots")
+            if not os.path.isdir(snaps): continue
+            if rev and os.path.isdir(os.path.join(snaps, rev.group(1))): return os.path.join(snaps, rev.group(1))
+            ds = sorted((os.path.join(snaps, d) for d in os.listdir(snaps)), key=os.path.getmtime)
+            if ds: return ds[-1]
+    return None
+
+def docker_host_path(pid, path):
+    """A container's path for the weights -> the host's path, through the container's own mount table."""
+    if not pid or not path or not shutil.which("docker") or not os.path.isdir("/proc"): return None
+    anc, x = set(), str(pid)
+    while x and x != "0" and x not in anc:
+        anc.add(x)
+        try: x = open(f"/proc/{x}/stat").read().rsplit(")", 1)[1].split()[1]
+        except Exception: break
+    for cid in run_cmd(["docker", "ps", "-q"]).split():
+        cp, _, mj = run_cmd(["docker", "inspect", "-f", "{{.State.Pid}}|{{json .Mounts}}", cid]).strip().partition("|")
+        if cp not in anc: continue
+        best = None
+        try: mounts = json.loads(mj or "[]")
+        except ValueError: mounts = []
+        for m in mounts:
+            d = (m.get("Destination") or "").rstrip("/")
+            if d and (path == d or path.startswith(d + "/")) and (best is None or len(d) > len(best[0])): best = (d, m.get("Source") or "")
+        return best[1] + path[len(best[0]):] if best else None
+    return None
+
+def weights_fingerprint(path, full=False):
+    if not path or not os.path.exists(path): return None
+    files = [path] if os.path.isfile(path) else sorted(os.path.join(path, f) for f in os.listdir(path) if f.endswith((".safetensors", ".gguf")))
+    if not files: return None
+    h = hashlib.sha256(); size = 0
+    for i, f in enumerate(files):
+        size += os.path.getsize(f)
+        if full or i == 0:
+            with open(f, "rb") as fh:
+                left = None if full else 64 << 20
+                while True:
+                    b = fh.read(1 << 20 if left is None else min(1 << 20, left))
+                    if not b: break
+                    h.update(b)
+                    if left is not None:
+                        left -= len(b)
+                        if left <= 0: break
+    return {"files": len(files), "bytes": size, ("sha256" if full else "sha256_first64MiB_of_first_file"): h.hexdigest()[:16]}
+
+# ---------------------------------------------------------------- roofline (SPEC 5c)
+# Peak memory bandwidth, GB/s, as NVIDIA states it (checked 2026-12-10 against nvidia.com product pages, datasheets and
+# architecture whitepapers; 4080 SUPER computed from NVIDIA's 23 Gbps x 256-bit). Matched EXACTLY on the nvidia-smi name
+# with "NVIDIA " / "GeForce " removed: a substring match puts a 4070 Ti SUPER on the 4070 Ti's figure. A card not listed
+# (4060 Ti, 3080 12 GB: NVIDIA publishes no reference speed) leaves the ceiling unchecked unless --bandwidth-gbs is given.
+#   datacenter: nvidia.com/en-us/data-center/{h200,h100,a100,l40s}/, H100 PCIe product brief PB-11133-001;
+#   GB10: nvidia.com/en-us/products/workstations/dgx-spark/; workstation: nvidia.com product pages + RTX 6000 Ada /
+#   A6000 datasheets; GeForce: nvidia.com/en-us/geforce/graphics-cards/compare/, Blackwell/Ada/GA102 whitepapers.
+BANDWIDTH_GBS = {
+    "RTX PRO 6000 Blackwell Workstation Edition": 1792, "RTX PRO 6000 Blackwell Max-Q Workstation Edition": 1792,
+    "RTX PRO 6000 Blackwell Server Edition": 1597, "RTX PRO 5000 Blackwell": 1344,
+    "RTX PRO 4500 Blackwell": 896, "RTX PRO 4500 Blackwell Server Edition": 800,
+    "RTX 6000 Ada Generation": 960, "RTX A6000": 768,
+    "H200 NVL": 4800, "H200": 4800, "H100 NVL": 3900, "H100 PCIe": 2000, "H100 80GB HBM3": 3350,
+    "A100 80GB PCIe": 1935, "A100-SXM4-80GB": 2039, "L40S": 864, "GB10": 273,
+    "RTX 5090": 1792, "RTX 5080": 960, "RTX 5070 Ti": 896, "RTX 5070": 672, "RTX 5060 Ti": 448,
+    "RTX 4090": 1008, "RTX 4080 SUPER": 736, "RTX 4080": 716.8, "RTX 4070 Ti": 504,
+    "RTX 3090 Ti": 1008, "RTX 3090": 936, "RTX 3080 Ti": 912, "RTX 3080": 760, "GTX 1080 Ti": 484,
+}
+
+# AMD: the "Memory Bandwidth" (Radeon RX) or "Peak Memory Bandwidth" (Radeon PRO / AI PRO) field of each card's own page on
+# amd.com, read 2026-12-13. NOT the "Effective Memory Bandwidth" field beside it: that is a cache figure (3500 GB/s on the
+# 7900 XTX), not the memory bus. Matched exactly, ignoring case, on the driver's name with "AMD " and "(TM)" removed
+# (Linux libdrm writes "Radeon Pro", amd.com "Radeon PRO"). Mobile parts are not listed.
+#   amd.com/en/products/graphics/desktops/radeon/{9000,7000,6000}-series/, .../workstations/radeon-pro/, .../radeon-ai-pro/
+# Radeon 8060S / 8050S (Ryzen AI Max): no AMD bandwidth figure; computed from AMD's stated "256-bit LPDDR5x" at the stated
+# maximum LPDDR5x-8000 (8000 Mb/s x 256 / 8). A machine fitted with slower memory sits lower, so this stays an upper bound.
+AMD_BANDWIDTH_GBS = {
+    "Radeon RX 9070 XT": 640, "Radeon RX 9070": 640, "Radeon RX 9070 GRE": 432, "Radeon RX 9060 XT": 320, "Radeon RX 9060 XT LP": 320,
+    "Radeon RX 9060": 288, "Radeon RX 9050": 288, "Radeon RX 9050 4GB": 144,
+    "Radeon RX 7900 XTX": 960, "Radeon RX 7900 XT": 800, "Radeon RX 7900 GRE": 576, "Radeon RX 7800 XT": 624, "Radeon RX 7700 XT": 432,
+    "Radeon RX 7700": 624, "Radeon RX 7600 XT": 288, "Radeon RX 7600": 288,
+    "Radeon RX 6950 XT": 576, "Radeon RX 6900 XT": 512, "Radeon RX 6800 XT": 512, "Radeon RX 6800": 512, "Radeon RX 6750 XT": 432,
+    "Radeon RX 6700 XT": 384, "Radeon RX 6700": 320, "Radeon RX 6650 XT": 280, "Radeon RX 6600 XT": 256, "Radeon RX 6600": 224,
+    "Radeon RX 6500 XT": 144, "Radeon RX 6400": 128,
+    "Radeon PRO W7900": 864, "Radeon PRO W7900 Dual Slot": 864, "Radeon PRO W7800 48GB": 864, "Radeon PRO W7800": 576,
+    "Radeon PRO W7700": 576, "Radeon PRO W7600": 288, "Radeon PRO W7500": 256, "Radeon PRO W7400": 172.8,
+    "Radeon AI PRO R9700": 640, "Radeon AI PRO R9700S": 640, "Radeon AI PRO R9600": 640, "Radeon AI PRO R9600D": 640,
+    "Radeon 8060S Graphics": 256, "Radeon 8050S Graphics": 256,
+}
+_AMD_BW = {k.lower(): v for k, v in AMD_BANDWIDTH_GBS.items()}
+
+def gpu_short(name):
+    """The name as it is matched and printed: vendor prefix and trademark marks removed."""
+    n = re.sub(r"\((?:TM|R)\)", "", name or "", flags=re.I)
+    return re.sub(r"\s+", " ", re.sub(r"^\s*(NVIDIA\s+|AMD\s+)?(GeForce\s+)?", "", n)).strip()
+
+def gpu_bandwidth(name, mem_mib=None):
+    n = gpu_short(name)
+    if n == "RTX 3080" and mem_mib and float(mem_mib) > 11000: return None      # the 12 GB card: 384-bit, no NVIDIA figure
+    return BANDWIDTH_GBS.get(n) or _AMD_BW.get(n.lower())
+
+SKIP_T = ("nextn", "mtp", "vision", "visual", "audio", "mm_projector", "draft")
+
+def _active_bytes(sizes, n_exp, n_used, emb, head):
+    """Bytes a decode step must read at minimum: every always-on tensor + the routed experts scaled by used/total.
+    The embedding table is a row lookup (skipped) unless it doubles as the output head. Drafter/MTP/vision tensors
+    are skipped. A LOWER bound on bytes, so the ceiling it gives is an UPPER bound on single-step speed."""
+    act = tot = 0
+    for name, b in sizes.items():
+        tot += b
+        if any(s in name.lower() for s in SKIP_T): continue
+        if name.startswith(emb) and any(n.startswith(head) for n in sizes): continue
+        if "per_layer_token_embd" in name or "embed_tokens_per_layer" in name: continue   # per-layer lookup tables (Gemma E-series)
+        is_exp = ("_exps" in name or ".experts." in name) and "shexp" not in name and "shared_expert" not in name
+        act += b * (n_used / n_exp) if is_exp and n_exp and n_used else b
+    return act, tot
+
+# ggml tensor type numbers, read from ggml.h (0-40). A number not listed is printed as "ggml type N", never guessed.
+GGML_TYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 6: "Q5_0", 7: "Q5_1", 8: "Q8_0", 9: "Q8_1", 10: "Q2_K", 11: "Q3_K", 12: "Q4_K",
+              13: "Q5_K", 14: "Q6_K", 15: "Q8_K", 16: "IQ2_XXS", 17: "IQ2_XS", 18: "IQ3_XXS", 19: "IQ1_S", 20: "IQ4_NL", 21: "IQ3_S",
+              22: "IQ2_S", 23: "IQ4_XS", 24: "I8", 25: "I16", 26: "I32", 27: "I64", 28: "F64", 29: "IQ1_M", 30: "BF16", 34: "TQ1_0",
+              35: "TQ2_0", 39: "MXFP4", 40: "NVFP4"}
+
+def precision_of(sizes, types):
+    """The weight format most of the bytes are stored in, read from the file's own header: (name, share of tensor bytes)."""
+    by = {}
+    for name, b in sizes.items():
+        if name in types: by[types[name]] = by.get(types[name], 0) + b
+    if not by: return None, None
+    top = max(by, key=by.get); return top, round(by[top] / sum(by.values()), 3)
+
+def gguf_tensor_sizes(path):
+    import struct
+    def rd(f, fmt): return struct.unpack("<" + fmt, f.read(struct.calcsize("<" + fmt)))[0]
+    def rstr(f): return f.read(rd(f, "Q")).decode("utf-8", "replace")
+    SC = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+    def rval(f, t):
+        if t == 8: return rstr(f)
+        if t == 9:
+            it, n = rd(f, "I"), rd(f, "Q")
+            if it in SC and it != 8: f.seek(n * struct.calcsize("<" + SC[it]), 1); return None
+            v = [rval(f, it) for _ in range(n)]; return v if n < 64 else None
+        return rd(f, SC[t])
+    with open(path, "rb") as f:
+        if f.read(4) != b"GGUF": return None
+        rd(f, "I"); nt, nk = rd(f, "Q"), rd(f, "Q"); kv = {}
+        for _ in range(nk):
+            k = rstr(f); t = rd(f, "I"); kv[k] = rval(f, t)
+        infos = []; types = {}
+        for _ in range(nt):
+            name = rstr(f); nd = rd(f, "I"); [rd(f, "Q") for _ in range(nd)]; tt = rd(f, "I"); types[name] = GGML_TYPES.get(tt, f"ggml type {tt}"); infos.append((name, rd(f, "Q")))
+        al = kv.get("general.alignment", 32); start = (f.tell() + al - 1) // al * al
+    end = os.path.getsize(path) - start; infos.sort(key=lambda x: x[1])
+    sizes = {n: (infos[i + 1][1] if i + 1 < len(infos) else end) - o for i, (n, o) in enumerate(infos)}
+    arch = kv.get("general.architecture", "")
+    return sizes, kv.get(f"{arch}.expert_count"), kv.get(f"{arch}.expert_used_count"), types
+
+def _emb(sizes):
+    """The input embedding table's name prefix: 'model.embed_tokens', or wherever a wrapper model nests it."""
+    return next((k.rsplit(".weight", 1)[0] for k in sizes if k.endswith("embed_tokens.weight")), "model.embed_tokens")
+
+def _head(sizes): return next((k.rsplit(".weight", 1)[0] for k in sizes if k.endswith("lm_head.weight")), "lm_head")
+
+ST_BYTES = {"F64": 8, "F32": 4, "F16": 2, "BF16": 2}                          # float formats an engine can shrink while loading
+
+def load_quant(argv):
+    """What the server's own command line says it converts the weights to while loading: (label, bytes per weight) or None.
+    `--quantization fp8` (SGLang, vLLM) stores each float weight in 1 byte whatever the file holds; `--dtype`/`--torch-dtype`
+    half or bfloat16 stores it in 2. A file that is already quantised (NVFP4, FP8 on disk) is not touched by either."""
+    a = argv or ""
+    m = re.search(r"--quantization[ =]([\w\-]+)", a)
+    if m and m.group(1).lower() in ("fp8", "fp8_e4m3", "w8a8_fp8"): return "FP8 at load", 1
+    m = re.search(r"--(?:torch[-_])?dtype[ =]([\w\-]+)", a)
+    if m and m.group(1).lower() in ("half", "float16", "bfloat16", "fp16", "bf16"): return m.group(1).lower() + " at load", 2
+    return None
+
+def weights_active_bytes(path, argv=None):
+    """Parse the weights' own headers (GGUF, or safetensors + config.json): no third-party library, nothing loaded.
+    argv (the server's command line) only ever LOWERS the byte count, for a format conversion it states (load_quant)."""
+    if not path or not os.path.exists(path): return None
+    try:
+        if os.path.isfile(path) and path.endswith(".gguf"):
+            m = re.match(r"(.*-)(\d{5})-of-(\d{5})\.gguf$", path)
+            files = [f"{m.group(1)}{i:05d}-of-{m.group(3)}.gguf" for i in range(1, int(m.group(3)) + 1)] if m else [path]
+            sizes = {}; types = {}; n_exp = n_used = None
+            for fp in files:
+                s, e, u, t = gguf_tensor_sizes(fp); sizes.update(s); types.update(t); n_exp = n_exp or e; n_used = n_used or u
+            prec, share = precision_of(sizes, types)
+            act, tot = _active_bytes(sizes, n_exp, n_used, "token_embd", "output.")
+            return {"format": "gguf", "active_bytes": int(act), "tensor_bytes": int(tot), "experts": n_exp, "experts_used": n_used,
+                    "precision": prec, "precision_share": share}
+        d = path if os.path.isdir(path) else os.path.dirname(path)
+        cfg = {}
+        if os.path.exists(os.path.join(d, "config.json")):
+            cfg = json.load(open(os.path.join(d, "config.json"), encoding="utf-8")); cfg = {**cfg.get("text_config", {}), **cfg}
+        n_exp = cfg.get("num_experts") or cfg.get("n_routed_experts") or cfg.get("num_local_experts")
+        n_used = cfg.get("num_experts_per_tok") or cfg.get("moe_top_k")
+        sizes = {}; types = {}; side = 0
+        files = sorted(fn for fn in os.listdir(d) if fn.endswith(".safetensors"))
+        ix = os.path.join(d, "model.safetensors.index.json")                  # the index names shards kept in a sub-folder
+        if os.path.exists(ix):
+            listed = sorted(set((json.load(open(ix, encoding="utf-8")).get("weight_map") or {}).values()))
+            files = listed + [f for f in files if f not in listed]
+        for fn in files:
+            if not os.path.exists(os.path.join(d, fn)): continue
+            with open(os.path.join(d, fn), "rb") as f:
+                hdr = json.loads(f.read(int.from_bytes(f.read(8), "little")))
+            aux = any(t in os.path.basename(fn).lower() for t in SKIP_T)      # a drafter / vision tower shipped as its own file
+            for k, v in hdr.items():
+                if k == "__metadata__": continue
+                b = v["data_offsets"][1] - v["data_offsets"][0]
+                if aux: side += b
+                else: sizes[k] = b; types[k] = str(v.get("dtype"))
+        if not sizes: return None
+        prec, share = precision_of(sizes, types); lq = load_quant(argv); disk = None
+        qa = (cfg.get("quantization_config") or {}).get("quant_algo")       # packed formats sit in integer tensors: name them as the model's own config does
+        if qa and prec and prec not in ST_BYTES: prec = str(qa)
+        tot0 = sum(sizes.values())
+        if lq:                                                                # the server says it shrinks float weights while loading
+            shrunk = {k: (b * lq[1] // ST_BYTES[types[k]] if ST_BYTES.get(types[k], 0) > lq[1] and b >= 1 << 16 else b) for k, b in sizes.items()}
+            d0 = int(_active_bytes(sizes, n_exp, n_used, _emb(sizes), _head(sizes))[0])
+            if _active_bytes(shrunk, n_exp, n_used, _emb(sizes), _head(sizes))[0] < 0.98 * d0: disk = d0; sizes = shrunk
+        act, tot = _active_bytes(sizes, n_exp, n_used, _emb(sizes), _head(sizes))
+        out = {"format": "safetensors", "active_bytes": int(act), "tensor_bytes": int(tot0 + side), "experts": n_exp, "experts_used": n_used,
+               "precision": prec, "precision_share": share}
+        if disk: out.update(loaded_as=lq[0], active_bytes_on_disk=disk)
+        return out
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:160]}
+
+SPEC_ARGV = re.compile(r"(--model-draft|(?:^|\s)-md\s|--spec(?:ulative)?[-_]|speculative_config|num_speculative_tokens|--draft|dflash|eagle|--mtp|nextn)", re.I)
+
+def roofline(rec, bw_override=None, declared_spec=False):
+    """Decode reads every active weight at least once per step, so tok/s <= bandwidth / active bytes x tokens per step.
+    Above that line the excess must be EXPLAINED (a drafter in the argv, bursts in the stream, or --speculative declared);
+    unexplained and over 1.25x (margin for the spec table) -> VOID. Over 16x nothing explains it -> VOID."""
+    hw = rec.get("hardware") or {}; w = hw.get("weights_active") or {}
+    gpus = hw.get("gpus") or []
+    bws = [gpu_bandwidth(g.get("name"), g.get("memory.total")) for g in gpus]
+    bw = bw_override or (sum(bws) if bws and all(bws) else None)
+    if not w.get("active_bytes") or not bw:
+        return {"checked": False, "reason": "weights unreadable" if not w.get("active_bytes") else "GPU bandwidth unknown (pass --bandwidth-gbs)"}
+    ceil = bw * 1e9 / w["active_bytes"]
+    spec_argv = bool(SPEC_ARGV.search(hw.get("server_argv") or "")); spec = spec_argv or declared_spec
+    cells = []
+    for c in rec["cells"]:
+        if c["kind"] != "decode" or not c["median"]: continue
+        ratio = c["median"] / ceil; tpe = c.get("tokens_per_event") or 1
+        explained = spec or tpe > 1.05
+        st = ("ok" if ratio <= 1 else "void" if ratio > 16 else "speculative" if explained else "above-roofline" if ratio <= 1.25 else "void")
+        cells.append({"id": c["id"], "median": c["median"], "ratio": round(ratio, 3), "status": st})
+    return {"checked": True, "bandwidth_gbs": bw, "bandwidth_source": "--bandwidth-gbs" if bw_override else "%s spec x %d GPU (%s)" % ("/".join(sorted({"AMD" if g.get("vendor") == "amd" else "NVIDIA" for g in gpus})), len(gpus), ", ".join(sorted({g.get("name", "?") for g in gpus}))),
+            "active_bytes": w["active_bytes"], "ceiling_tok_s": round(ceil, 1), "speculation_in_argv": spec_argv, "speculation_declared": declared_spec, "cells": cells}
+
+
+GPU_Q = "index,name,driver_version,memory.total,clocks.max.sm,clocks.max.mem,power.limit,pcie.link.gen.current,pcie.link.gen.max,pcie.link.width.current,display_active,temperature.gpu,clocks.sm,clocks.mem"
+
+def gpu_state(gpus):
+    if not shutil.which("nvidia-smi"): return None
+    out = run_cmd(["nvidia-smi", f"--query-gpu={GPU_Q}", "--format=csv,noheader,nounits"])
+    rows = []
+    for line in out.strip().splitlines():
+        v = [x.strip() for x in line.split(",")]
+        if len(v) < 14 or (gpus and v[0] not in gpus): continue
+        rows.append(dict(zip(GPU_Q.split(","), v)))
+    return rows or None
+
+
+# ---------------------------------------------------------------- AMD GPUs
+# Linux: the amdgpu driver's own sysfs and hwmon files (docs.kernel.org/gpu/amdgpu/thermal.html, driver-misc.html). No AMD
+# tool is needed, and sysfs is the only source quick enough for the 250 ms sampler (amd-smi loops in whole seconds).
+# Windows: the adapter's name, driver and memory size only; watts, clocks and temperature are not readable there without
+# a vendor SDK, so a Windows AMD receipt has a bandwidth ceiling and no energy reading.
+# Written from the kernel documentation and from output real owners posted; NOT YET RUN ON A REAL RADEON CARD.
+AMD_IDS = ("/usr/share/libdrm/amdgpu.ids", "/usr/local/share/libdrm/amdgpu.ids")
+NA = "[N/A]"                                                                 # nvidia-smi's own marker for a field it cannot read
+
+def _rd(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f: return f.read().strip()
+    except OSError: return None
+
+def _num(path, div=1.0):
+    try: return float(_rd(path)) / div
+    except (TypeError, ValueError): return None
+
+def _dpm(text):
+    """A pp_dpm_* table ('1: 1054Mhz *'): (the active level, the highest level), in MHz."""
+    act = top = None
+    for line in (text or "").splitlines():
+        m = re.search(r":\s*(\d+)\s*Mhz", line, re.I)
+        if not m: continue
+        v = int(m.group(1)); top = v if top is None else max(top, v)
+        if line.rstrip().endswith("*"): act = v
+    return act, top
+
+def amd_name(dev, rev, ids=AMD_IDS):
+    """Product name by PCI device id + revision from libdrm's amdgpu.ids, the table Mesa and amd-smi name cards from.
+    An old libdrm does not know a new card; the name is then the bare id, which matches no bandwidth figure."""
+    for p in ids:
+        for line in (_rd(p) or "").splitlines():
+            f = [x.strip() for x in line.split(",")]
+            if len(f) >= 3 and not line[:1].isspace() and f[0].upper() == dev and f[1].upper() == rev: return ",".join(f[2:]).strip()
+    return f"AMD GPU 1002:{dev} rev {rev}"
+
+def amd_cards(root="/"):
+    """[(index, card path, hwmon path or None)] for every GPU the amdgpu driver holds."""
+    import glob
+    out = []
+    for c in sorted(glob.glob(os.path.join(root, "sys/class/drm/card*"))):
+        m = re.fullmatch(r"card(\d+)", os.path.basename(c))
+        if not m or (_rd(os.path.join(c, "device/vendor")) or "").lower() != "0x1002": continue
+        hm = sorted(glob.glob(os.path.join(c, "device/hwmon/hwmon*")))
+        out.append((m.group(1), c, hm[0] if hm else None))
+    return out
+
+def amd_gpu_state(gpus=None, root="/", ids=AMD_IDS):
+    import glob
+    s = lambda v, f="{:.0f}": NA if v is None else f.format(v)
+    rows = []
+    for idx, c, hm in amd_cards(root):
+        if gpus and idx not in gpus: continue
+        d = os.path.join(c, "device"); h = lambda f: os.path.join(hm, f) if hm else ""
+        dev = (_rd(os.path.join(d, "device")) or "0x").lower().replace("0x", "").upper()
+        rev = (_rd(os.path.join(d, "revision")) or "0x").lower().replace("0x", "").upper()
+        sclk, mclk = _dpm(_rd(os.path.join(d, "pp_dpm_sclk"))), _dpm(_rd(os.path.join(d, "pp_dpm_mclk")))
+        vram = _num(os.path.join(d, "mem_info_vram_total"), 1 << 20)
+        # the card's own link files report an internal bridge on AMD; pp_dpm_pcie's starred line is the real link
+        pc = next((l for l in (_rd(os.path.join(d, "pp_dpm_pcie")) or "").splitlines() if l.rstrip().endswith("*")), "")
+        pm = re.search(r"([\d.]+)\s*GT/s,\s*x(\d+)", pc)
+        conn = [_rd(os.path.join(x, "status")) for x in glob.glob(c + "-*")]
+        f1, f2 = _num(h("freq1_input"), 1e6), _num(h("freq2_input"), 1e6)
+        rows.append({"index": idx, "vendor": "amd", "name": amd_name(dev, rev, ids), "pci_id": f"1002:{dev} rev {rev}",
+                     "driver_version": "amdgpu, kernel " + platform.release(), "memory.total": s(vram),
+                     "clocks.max.sm": s(sclk[1]), "clocks.max.mem": s(mclk[1]), "power.limit": s(_num(h("power1_cap"), 1e6), "{:.2f}"),
+                     "pcie.link.speed.current": pm.group(1) + " GT/s" if pm else NA, "pcie.link.width.current": pm.group(2) if pm else NA,
+                     "display_active": NA if not conn else ("Enabled" if "connected" in conn else "Disabled"),
+                     "temperature.gpu": s(_num(h("temp1_input"), 1000)),
+                     "clocks.sm": s(f1 if f1 is not None else sclk[0]), "clocks.mem": s(f2 if f2 is not None else mclk[0]),
+                     "clocks.mem.note": "memory controller clock as amdgpu reports it; not the same scale as NVIDIA's memory clock"})
+    return rows or None
+
+def amd_gpu_state_windows():
+    """Windows: name, driver and PCI id from Win32_VideoController; memory size from the adapter's registry key, because
+    AdapterRAM is 32-bit and stops at 4 GB. Nothing else is readable without a vendor SDK."""
+    out = run_cmd(["powershell", "-NoProfile", "-Command",
+                   "Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID | ConvertTo-Json -Compress"], timeout=30)
+    try: ctl = json.loads(out)
+    except ValueError: return None
+    mem = {}
+    try:
+        import winreg
+        cls = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}")
+        for i in range(winreg.QueryInfoKey(cls)[0]):
+            try:
+                k = winreg.OpenKey(cls, winreg.EnumKey(cls, i))
+                mem[str(winreg.QueryValueEx(k, "MatchingDeviceId")[0]).lower()] = int(winreg.QueryValueEx(k, "HardwareInformation.qwMemorySize")[0])
+            except OSError: pass
+    except (ImportError, OSError): pass
+    rows = []
+    for i, c in enumerate(ctl if isinstance(ctl, list) else [ctl]):
+        pnp = str(c.get("PNPDeviceID") or "")
+        m = re.search(r"VEN_1002&DEV_([0-9A-F]{4}).*?REV_([0-9A-F]{2})", pnp, re.I)
+        if not m: continue
+        b = next((v for k, v in mem.items() if pnp.lower().startswith(k)), None)
+        rows.append({"index": str(i), "vendor": "amd", "name": c.get("Name") or NA, "pci_id": f"1002:{m.group(1).upper()} rev {m.group(2).upper()}",
+                     "driver_version": c.get("DriverVersion") or NA, "memory.total": NA if b is None else f"{b / (1 << 20):.0f}",
+                     "display_active": NA, "temperature.gpu": NA, "clocks.sm": NA, "clocks.mem": NA, "clocks.max.sm": NA, "clocks.max.mem": NA, "power.limit": NA})
+    return rows or None
+
+def read_gpus(gpus=None, vendor="auto"):
+    """(vendor, rows). NVIDIA first, as before; AMD when no NVIDIA GPU answers or --gpu-vendor amd says so."""
+    if vendor in ("auto", "nvidia"):
+        rows = gpu_state(gpus)
+        if rows or vendor == "nvidia": return "nvidia", rows
+    rows = amd_gpu_state_windows() if os.name == "nt" else amd_gpu_state(gpus)
+    if gpus and rows and os.name == "nt": rows = [r for r in rows if r["index"] in gpus] or None
+    return ("amd" if rows else None), rows
+
+
+class Sampler:
+    """GPU power/clock/temperature sampled through the run, so energy and thermal drift are read, not assumed."""
+    def __init__(self, gpus):
+        self.gpus, self.samples, self.proc = gpus, [], None
+        if not shutil.which("nvidia-smi"): return
+        self.proc = subprocess.Popen(["nvidia-smi", "--query-gpu=index,power.draw,temperature.gpu,clocks.sm,clocks.mem",
+                                      "--format=csv,noheader,nounits", "-lms", "250"], stdout=subprocess.PIPE, text=True)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            v = [x.strip() for x in line.split(",")]
+            if len(v) == 5 and (not self.gpus or v[0] in self.gpus):
+                try: self.samples.append((time.perf_counter(), v[0], float(v[1]), float(v[2]), float(v[3]), float(v[4])))
+                except ValueError: pass
+
+    def window(self, t0, t1):
+        s = [x for x in self.samples if t0 <= x[0] <= t1]
+        if not s: return None
+        per_t = {}
+        for x in s: per_t.setdefault(round(x[0], 1), {})[x[1]] = x
+        power = med([sum(v[2] for v in d.values()) for d in per_t.values()]) if all(x[2] is not None for x in s) else None
+        temps = [x[3] for x in s if x[3] is not None]
+        return {"power_w": power, "temp_c": max(temps) if temps else None, "sm_mhz": med([x[4] for x in s if x[4] is not None]), "mem_mhz": med([x[5] for x in s if x[5] is not None]), "n": len(s)}
+
+    def stop(self):
+        if self.proc: self.proc.terminate()
+
+
+class AmdSampler(Sampler):
+    """The same samples from amdgpu's hwmon files, read every 250 ms. power1_average is the average draw in microwatts
+    (on an APU it includes the CPU); a card that has only the instantaneous power1_input gives that instead."""
+    def __init__(self, gpus, root="/"):
+        self.gpus, self.samples, self.proc, self._on = gpus, [], None, True
+        self.cards = [(i, c, h) for i, c, h in amd_cards(root) if h and (not gpus or i in gpus)]
+        if self.cards: threading.Thread(target=self._poll, daemon=True).start()
+
+    def _poll(self):
+        while self._on:
+            t = time.perf_counter()
+            for i, c, h in self.cards:
+                pw = _num(os.path.join(h, "power1_average"), 1e6)
+                if pw is None: pw = _num(os.path.join(h, "power1_input"), 1e6)
+                self.samples.append((t, i, pw, _num(os.path.join(h, "temp1_input"), 1000),
+                                     _num(os.path.join(h, "freq1_input"), 1e6), _num(os.path.join(h, "freq2_input"), 1e6)))
+            time.sleep(max(0.0, 0.25 - (time.perf_counter() - t)))
+
+    def stop(self): self._on = False
+
+
+# ---------------------------------------------------------------- the run
+class Run:
+    def __init__(self, a):
+        self.a = a; self.rows = []; self.void = []; self.flags = []
+        self.info = discover(a.url)
+        model = a.model or self.info["model"] or "default"
+        self.cl = Client(a.url, model, parse_extra(a.extra))
+        self.conf = doctor(a.url, self.cl.extra, model)
+        if self.conf["blocked"]: sys.exit("doctor: this endpoint cannot carry a Plimsoll receipt (see BLOCKED above); nothing was measured.")
+        self.limit = a.max_depth or self.info.get("ctx_limit") or 32768
+        self.info["ctx_limit_source"] = "flag" if a.max_depth else ("server" if self.info.get("ctx_limit") else "assumed")
+        self.cache_seen = not any(c["rule"] == "cold prefill proven uncached" and c["status"] != "ok" for c in self.conf["checks"])
+        self.nonce = f"{time.time_ns():x}"
+        self.seed = int.from_bytes(os.urandom(8), "big")                     # unknown until the run starts; revealed in the receipt
+        self.r = random.Random(self.seed); self.canary_items = gen_canary(self.r)
+        self.gpu_sel = a.gpus.split(",") if a.gpus else None; self.gpu_by = "--gpus" if a.gpus else None
+        self.proc = server_proc(urllib.parse.urlparse(a.url).port or 80) if self.info["loopback"] and not a.no_hw else (None, None, None)
+        if not self.gpu_sel and a.gpu_vendor != "amd":                        # read the GPUs the server is on, not every GPU in the box
+            self.gpu_sel = server_gpus(self.proc[0]); self.gpu_by = "the server process" if self.gpu_sel else "all GPUs (the server process could not be matched to a GPU)"
+        self.gpu_vendor, self.gpu_rows = read_gpus(self.gpu_sel, a.gpu_vendor) if self.info["loopback"] and not a.no_hw else (None, None)
+        self.sampler = None
+        if self.info["loopback"] and not a.no_hw:
+            self.sampler = AmdSampler(self.gpu_sel) if self.gpu_vendor == "amd" and os.name != "nt" else Sampler(self.gpu_sel) if self.gpu_vendor == "nvidia" else None
+
+    def prompt(self, tag, ctx_words, seed, tail):
+        n = f"[plimsoll {self.nonce} {tag}]"
+        return n + "\n" + (filler(ctx_words, seed) + "\n\n" if ctx_words else "") + tail
+
+    def calibrate(self):
+        """Two probe requests set tokens-per-word for THIS tokenizer + chat template; every rep's depth is then read back."""
+        tail = "Summarise the text above in one line."
+        p0 = self.cl.chat(self.prompt("cal0", 0, 1, tail), 1, 1)["prompt_tokens"]
+        p1 = self.cl.chat(self.prompt("cal1", 3000, 2, tail), 1, 1)["prompt_tokens"]
+        self.overhead, self.tpw = p0, (p1 - p0) / 3000
+        log(f"calibrated: overhead {p0} tokens, {self.tpw:.3f} tokens/word")
+
+    def words_for(self, depth): return max(0, round((depth - self.overhead) / self.tpw))
+
+    def measure(self, cell, rep, content, max_tokens, seed, target=None):
+        m = self.cl.chat(content, max_tokens, seed)
+        m.update(cell=cell["id"], kind=cell["kind"], target_depth=target, rep=rep)
+        m["flag"] = None
+        if target and target >= 1000 and m["prompt_tokens"] and abs(m["prompt_tokens"] - target) / target > 0.03:
+            m["flag"] = "depth-miss"; self.tpw *= (m["prompt_tokens"] - self.overhead) / max(1, target - self.overhead)
+        if cell["kind"] in ("prefill", "ttft") and (m["cached"] or 0) > 64: m["flag"] = "cached"
+        if cell["kind"] in ("prefill", "ttft") and not m["_cache_seen"]: m["note"] = "cache-unverified"
+        if cell["kind"] == "decode" and len(m["_text"]) >= 400: m["out_sha"] = hashlib.sha256(m["_text"].encode("utf-8", "replace")).hexdigest()[:16]
+        if cell["kind"] in ("decode", "conc"):
+            ok = (m["completion_tokens"] or 0) >= 0.75 * max_tokens and m["decode_s"]
+            m["tok_s"] = round((m["completion_tokens"] - 1) / m["decode_s"], 2) if ok else None
+            if not ok: m["flag"] = m["flag"] or "short"
+            if degenerate(m["_text"]): m["flag"] = "degenerate"
+            m["tokens_per_event"] = round(m["completion_tokens"] / m["events"], 3) if m["events"] and m["completion_tokens"] else None
+            if self.sampler and m["first"] is not None:
+                w = self.sampler.window(m["first"], m["last"])
+                if w:
+                    m["gpu"] = w
+                    if m["tok_s"] and w["power_w"]: m["tok_per_joule"] = round(m["tok_s"] / w["power_w"], 4)
+        if cell["kind"] == "prefill":
+            m["tok_s"] = round(m["prompt_tokens"] / (m["ttft_ms"] / 1000), 2) if m["ttft_ms"] and m["prompt_tokens"] else None
+        m["zlib_ratio"] = round(len(zlib.compress(m["_text"].encode())) / max(1, len(m["_text"].encode())), 3) if len(m["_text"]) >= 400 else None
+        for k in ("_text", "_visible", "t0", "first", "last", "_usage_seen", "_cache_seen", "_rkey"): m.pop(k, None)
+        self.rows.append(m)
+        log(f"{cell['id']:<22} rep {rep}  depth {m['prompt_tokens']}  {m.get('tok_s') or m.get('ttft_ms')}  {m['flag'] or ''}")
+        return m
+
+    def cells(self):
+        L = self.limit; c = [{"id": "ttft_short", "kind": "ttft"}]
+        c += [{"id": f"prefill_{d // 1024}k", "kind": "prefill", "depth": d} for d in PREFILL_GRID if d + 64 <= L]
+        c += [{"id": f"decode_prose_{d // 1024}k" if d else "decode_prose_0", "kind": "decode", "depth": d, "cls": "prose"}
+              for d in DECODE_GRID if d + 700 <= L]
+        c += [{"id": f"decode_{k}_0", "kind": "decode", "depth": 0, "cls": k} for k in ("code", "json", "multilingual")]
+        if 16384 + 2048 + 64 <= L: c.append({"id": "cached_2k_on_16k", "kind": "cached", "depth": 16384, "new": 2048})
+        return c
+
+    def do(self, cell, rep):
+        k, tag = cell["kind"], f"{cell['id']} r{rep} {time.time_ns():x}"
+        seed = (zlib.crc32(cell["id"].encode()) & 0xffff) * 100 + rep
+        if k == "ttft":
+            return self.measure(cell, rep, self.prompt(tag, 0, 0, "Name three colours."), 16, seed)
+        if k == "prefill":
+            return self.measure(cell, rep, self.prompt(tag, self.words_for(cell["depth"]), seed, "Summarise the text above in one line."), 16, seed, cell["depth"])
+        if k == "decode":
+            q, pid = gen_prompt(cell["cls"], self.r)
+            m = self.measure(cell, rep, self.prompt(tag, self.words_for(cell["depth"]) if cell["depth"] else 0, seed, q),
+                             self.a.gen, seed, cell["depth"] or None)
+            m["pid"] = pid
+            return m
+        if k == "cached":
+            prefix = f"[plimsoll {self.nonce} {tag}]\n" + filler(self.words_for(cell["depth"]), seed)
+            self.cl.chat(prefix + "\n\nSummarise the text above in one line.", 1, seed)       # warms the prefix; not a reading
+            new = filler(round(cell["new"] / self.tpw), seed + 1)
+            m = self.measure(cell, rep, prefix + "\n" + new + "\n\nSummarise the text above in one line.", 16, seed)
+            m["prefix_tokens_cached"] = m["cached"]
+            if (m["cached"] or 0) < 0.9 * cell["depth"]: m["note"] = "no-prefix-cache"
+            return m
+
+    def canary(self, concurrent=False):
+        items = [x for x in (gen_canary(self.r) if concurrent else self.canary_items) if not concurrent or x["kind"] == "echo"]
+        res = [None] * len(items)
+        def one(i):
+            x = items[i]
+            try:
+                m = self.cl.chat(x["q"], self.a.canary_tokens, 4242 + i)   # no nonce line: a second line makes "repeat exactly" ambiguous; the draw already defeats caching
+                ans = m["_visible"].strip()
+                ok = (x["a"] in ans) if x["kind"] == "echo" else bool(re.search(r"(?<![\w.])" + re.escape(x["a"]) + r"(?![\w])", ans.lower() if x["kind"] == "fact" else ans))
+                res[i] = {"kind": x["kind"], "q": x["q"], "pass": ok, "answer": ans[:120], "finish": m["finish"]}
+            except Exception as e:
+                res[i] = {"kind": x["kind"], "q": x["q"], "pass": False, "answer": f"ERROR {e}"[:120], "finish": None}
+        if concurrent:
+            ts = [threading.Thread(target=one, args=(i,)) for i in range(len(items))]; [t.start() for t in ts]; [t.join() for t in ts]
+        else:
+            for i in range(len(items)): one(i)
+        echo_ok = all(r["pass"] for r in res if r["kind"] == "echo"); n_ok = sum(r["pass"] for r in res)
+        passed = echo_ok if concurrent else (echo_ok and n_ok >= 14)
+        return {"items": res, "passed": n_ok, "of": len(res), "pass": passed}
+
+    def concurrency(self):
+        out = []; words = self.words_for(1024)
+        for c in [x for x in CONC_GRID if x <= self.a.max_conc]:
+            rows = [None] * c; barrier = threading.Barrier(c); qs = [gen_prompt("prose", self.r)[0] for _ in range(c)]
+            def one(i):
+                q = qs[i]; content = self.prompt(f"conc c{c} s{i} {time.time_ns():x}", words, 9000 + i, q)
+                barrier.wait()
+                try: rows[i] = self.cl.chat(content, 256, 9000 + i)
+                except Exception as e: rows[i] = {"error": str(e)}
+            ts = [threading.Thread(target=one, args=(i,)) for i in range(c)]; [t.start() for t in ts]; [t.join() for t in ts]
+            good = [r for r in rows if r.get("first") is not None]
+            if not good: out.append({"c": c, "error": "no stream produced tokens"}); break
+            t0, t1 = min(r["first"] for r in good), max(r["last"] for r in good); min_last = min(r["last"] for r in good)
+            per = [(r["completion_tokens"] - 1) / r["decode_s"] for r in good if r["decode_s"] and (r["completion_tokens"] or 0) > 1]
+            row = {"c": c, "aggregate_tok_s": round(sum(r["completion_tokens"] or 0 for r in good) / (t1 - t0), 1),
+                   "per_user_tok_s": round(med(per), 1) if per else None, "ttft_p50_ms": round(med([r["ttft_ms"] for r in good]), 1),
+                   "ttft_p99_ms": round(quant([r["ttft_ms"] for r in good], .99), 1), "overlapping": sum(r["first"] < min_last for r in good),
+                   "errors": c - len(good), "degenerate": sum(degenerate(r["_text"]) for r in good)}
+            if self.sampler:
+                w = self.sampler.window(t0, t1)
+                if w: row["gpu"] = w; row["tok_per_joule"] = round(row["aggregate_tok_s"] / w["power_w"], 4) if w["power_w"] else None
+            row["flag"] = "serialised" if row["overlapping"] < c else None
+            out.append(row); log(f"conc {c:>3}: aggregate {row['aggregate_tok_s']}  per-user {row['per_user_tok_s']}  ttft p50 {row['ttft_p50_ms']} ms  overlap {row['overlapping']}/{c}")
+            if row["degenerate"]: self.void.append(f"degenerate output at concurrency {c}")
+            if row["ttft_p50_ms"] > 30000 or (len(out) > 1 and row["aggregate_tok_s"] < out[-2]["aggregate_tok_s"] * 0.97): break
+        return out
+
+    def soak(self, seconds):
+        t_end = time.perf_counter() + seconds; pts = []; i = 0
+        while time.perf_counter() < t_end:
+            m = self.cl.chat(self.prompt(f"soak {i} {time.time_ns():x}", 0, 0, gen_prompt("prose", self.r)[0]), self.a.gen, i)
+            if m["decode_s"]: pts.append((m["last"] - t_end + seconds, (m["completion_tokens"] - 1) / m["decode_s"], m["first"], m["last"]))
+            i += 1
+        first = [p[1] for p in pts if p[0] <= 30]; last = [p[1] for p in pts if p[0] >= seconds - 30]
+        r = {"seconds": seconds, "requests": len(pts), "first30_tok_s": round(med(first), 1) if first else None,
+             "last30_tok_s": round(med(last), 1) if last else None}
+        if self.sampler and pts:
+            r["gpu_first30"] = self.sampler.window(pts[0][2], pts[0][2] + 30); r["gpu_last30"] = self.sampler.window(pts[-1][3] - 30, pts[-1][3])
+        return r
+
+    def summarise(self, cells):
+        out = []
+        for c in cells:
+            rs = [r for r in self.rows if r["cell"] == c["id"]]
+            use = [r for r in rs if not r["flag"]]
+            key = "ttft_ms" if c["kind"] in ("ttft", "cached") else "tok_s"
+            v = [r.get(key) for r in use]
+            m, q1, q3 = med(v), quant(v, .25), quant(v, .75)
+            o = {"id": c["id"], "kind": c["kind"], "cls": c.get("cls"), "metric": key, "median": None if m is None else round(m, 2),
+                 "iqr": None if m is None else [round(q1, 2), round(q3, 2)], "n": len(use), "of": len(rs),
+                 "depth": med([r["prompt_tokens"] for r in rs]), "flags": sorted({r["flag"] for r in rs if r["flag"]}),
+                 "notes": sorted({r["note"] for r in rs if r.get("note")})}
+            if c["kind"] == "decode":
+                o["tok_per_joule"] = med([r.get("tok_per_joule") for r in use])
+                o["tokens_per_event"] = med([r.get("tokens_per_event") for r in use])
+                o["gap_p50_ms"] = med([r.get("gap_p50_ms") for r in use]); o["gap_p99_ms"] = med([r.get("gap_p99_ms") for r in use])
+            if c["kind"] == "cached": o["prefix_cached"] = med([r.get("prefix_tokens_cached") for r in rs])
+            o["noisy"] = bool(m and q3 is not None and (q3 - q1) / m > 0.10)
+            out.append(o)
+        return out
+
+    def go(self):
+        a = self.a; started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+        log(f"plimsoll {SPEC} · {self.info.get('engine')} {self.info.get('engine_build') or ''} · {self.cl.model} · ctx limit {self.limit} · tier {a.tier}")
+        hw = None
+        if self.info["loopback"] and not a.no_hw:
+            pid, argv, argv_by = self.proc; mp = a.weights or self.info.get("model_path")
+            if argv and not a.weights and not (mp and os.path.isabs(mp)):
+                mm = re.search(r'(?:^|\s)(?:-m|--model|--model-path|--model-dir)[\s=]+("[^"]+"|\S+)', argv)
+                if mm:
+                    cand = mm.group(1).strip('"'); exe = argv.split()[0].strip('"')
+                    mp = cand if os.path.isabs(cand) else os.path.normpath(os.path.join(os.path.dirname(exe), cand))
+            mp_in = None
+            if mp and not os.path.exists(mp):                                 # a path inside a container: follow its mount table
+                hp = docker_host_path(pid, mp) or hf_cache_path(mp, argv, pid)
+                if hp and os.path.exists(hp): mp_in, mp = mp, hp
+            hw = {"source": "read", "gpus": self.gpu_rows, "gpus_selected_by": self.gpu_by, "server_argv": argv, "server_argv_by": argv_by,
+                  "weights_path_in_container": mp_in,
+                  "weights": weights_fingerprint(mp, a.full_hash), "weights_path": mp, "weights_active": weights_active_bytes(mp, argv),
+                  "host": {"os": platform.platform(), "cpu": platform.processor(), "python": platform.python_version()}}
+        declared = a.hw or None
+        self.cl.chat("Say hello.", 32, 999)                                    # warmup, discarded
+        self.calibrate()
+        can = self.canary(); log(f"canary {can['passed']}/{can['of']} {'PASS' if can['pass'] else 'FAIL'}")
+        if not can["pass"]: self.void.append(f"canary {can['passed']}/{can['of']}")
+        cells = self.cells(); order = []
+        rng = random.Random(self.nonce)
+        for rep in range(a.reps):
+            cs = cells[:]; rng.shuffle(cs); order.append([c["id"] for c in cs])
+            for c in cs: self.do(c, rep)
+        summ = self.summarise(cells)
+        for s in [x for x in summ if x["noisy"]]:                              # one re-run of a noisy cell, then report it as it is
+            c = next(x for x in cells if x["id"] == s["id"]); log(f"re-running noisy cell {c['id']}")
+            self.rows = [r for r in self.rows if r["cell"] != c["id"]]
+            for rep in range(a.reps): self.do(c, rep)
+        summ = self.summarise(cells)
+        seen = {}                                                             # replay check: different prompts can never give the same long output
+        for r in self.rows:
+            if r.get("out_sha"): seen.setdefault(r["out_sha"], []).append(f"{r['cell']} r{r['rep']}")
+        dup = [v for v in seen.values() if len(v) > 1]
+        if dup: self.void.append("identical outputs for different prompts (replayed or cached generation): " + "; ".join(" = ".join(v) for v in dup[:3]))
+        for s in summ:
+            if "degenerate" in s["flags"]: self.void.append(f"degenerate output in {s['id']}")
+            if "cached" in s["flags"] and s["n"] < s["of"]: self.void.append(f"cold prefill served from cache in {s['id']}")
+        conc = soak = conc_can = None
+        if a.tier == "full":
+            conc = self.concurrency()
+            top = max([r["c"] for r in conc if "error" not in r] or [1])
+            conc_can = self.canary(concurrent=True); log(f"concurrent echo canary {conc_can['passed']}/{conc_can['of']}")
+            if not conc_can["pass"]: self.void.append("echo canary failed under concurrency")
+            conc_can["concurrency"] = len(conc_can["items"])
+        if a.soak: soak = self.soak(a.soak)
+        if self.sampler: self.sampler.stop()
+        gd = [r["gpu"] for r in self.rows if r.get("kind") == "decode" and r.get("gpu")]
+        if hw and gd:
+            ck = {k2: [g[k2] for g in gd if g.get(k2) is not None] for k2 in ("sm_mhz", "mem_mhz")}
+            hw["clocks_decode"] = {k2: [min(v), max(v)] for k2, v in ck.items() if v}
+        rec = {"plimsoll": SPEC, "client": "cli", "client_sha": CLIENT_SHA, "tier": a.tier, "started": started, "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+               "workload_sha": WORKLOAD_SHA, "server": self.info, "model": self.cl.model, "request_extra": self.cl.extra,
+               "generated_tokens": a.gen, "reps": a.reps, "calibration": {"overhead_tokens": self.overhead, "tokens_per_word": round(self.tpw, 4)},
+               "hardware": hw or ({"source": "self-declared", "text": declared} if declared else {"source": "none"}),
+               "hardware_declared": declared, "canary": can, "canary_concurrent": conc_can, "cells": summ, "concurrency": conc,
+               "soak": soak, "order": order, "rows": self.rows, "void": self.void or None,
+               "conformance": [c for c in self.conf["checks"]], "weakened": [c["rule"] for c in self.conf["checks"] if c["status"] == "weakened"] or None,
+               "reproduce": "python plimsoll.py " + " ".join(sys.argv[1:])}
+        rec["masked"] = not a.no_mask
+        if not a.no_mask:                                                     # a receipt is made to be posted: keep the owner's network and user name out of it
+            host = urllib.parse.urlparse(a.url).hostname
+            rec["reproduce"] = mask(rec["reproduce"], host)                   # only the fields that hold addresses or paths: a 4-part version number is not an address
+            for blk, keys in (("server", ("url", "model_path")), ("hardware", ("server_argv", "weights_path", "weights_path_in_container"))):
+                rec[blk] = {k: (mask(v, host) if k in keys else v) for k, v in rec[blk].items()}
+        rec["draw_seed"] = str(self.seed); rec["gen_version"] = GEN_VERSION
+        rec["roofline"] = rl = roofline(rec, a.bandwidth_gbs, a.speculative)
+        if not rl["checked"]:
+            rec["conformance"].append({"rule": "bandwidth roofline", "status": "weakened", "detail": rl["reason"]})
+            rec["weakened"] = (rec["weakened"] or []) + ["bandwidth roofline"]
+        else:
+            log(f"roofline: {rl['bandwidth_gbs']} GB/s / {rl['active_bytes'] / 1e9:.2f} GB active = {rl['ceiling_tok_s']} tok/s per step")
+            for c in rl["cells"]:
+                if c["status"] == "void": rec["void"] = (rec["void"] or []) + [f"{c['id']} at {c['ratio']}x the memory-bandwidth ceiling" + ("" if c["ratio"] > 16 else ", with no speculation shown or declared")]
+        rec["derived"] = derived(rec); rec["label"] = label(rec)
+        rec["receipt_sha"] = receipt_sha(rec)
+        rec["label"] = label(rec)
+        return rec
+
+
+# ---------------------------------------------------------------- derived tasks, label, hash
+def cell(rec, cid): return next((c for c in rec["cells"] if c["id"] == cid), None)
+
+def decode_at(rec, depth):
+    pts = sorted((c["depth"], c["median"]) for c in rec["cells"] if c["kind"] == "decode" and c.get("cls") == "prose" and c["median"])
+    if not pts: return None
+    for (d0, v0), (d1, v1) in zip(pts, pts[1:]):
+        if d0 <= depth <= d1:
+            if d1 == d0: return v0
+            x = (math.log1p(depth) - math.log1p(d0)) / (math.log1p(d1) - math.log1p(d0)); return v0 + (v1 - v0) * x
+    return pts[0][1] if abs(depth - pts[0][0]) <= 0.05 * max(depth, 1) + 200 else (pts[-1][1] if abs(depth - pts[-1][0]) <= 0.05 * depth else None)
+
+def derived(rec):
+    out = {}
+    p1 = cell(rec, "prefill_1k"); d0 = decode_at(rec, 0)
+    if p1 and p1["median"] and d0: out["chat_reply_s"] = round(p1["depth"] / p1["median"] + 300 / d0, 2)
+    ca = cell(rec, "cached_2k_on_16k"); d16 = decode_at(rec, 16384)
+    if ca and ca["median"] and d16 and "no-prefix-cache" not in ca["notes"]: out["agent_turn_s"] = round(ca["median"] / 1000 + 1000 / d16, 2)
+    p32 = cell(rec, "prefill_32k"); d32 = decode_at(rec, 32768)
+    if p32 and p32["median"] and d32: out["document_answer_s"] = round(p32["depth"] / p32["median"] + 200 / d32, 2)
+    return out
+
+def k(n):
+    if n is None: return "?"
+    return f"{n / 1000:.1f}K".replace(".0K", "K") if n >= 1000 else f"{n:.0f}"
+
+def label(rec):
+    dec = sorted([c for c in rec["cells"] if c["kind"] == "decode" and c.get("cls") == "prose" and c["median"]], key=lambda c: c["depth"])
+    pre = sorted([c for c in rec["cells"] if c["kind"] == "prefill" and c["median"]], key=lambda c: c["depth"])
+    p32 = cell(rec, "prefill_32k") if cell(rec, "prefill_32k") and cell(rec, "prefill_32k")["median"] else (pre[-1] if pre else None)
+    hw = rec["hardware"]
+    gpu = gpu_short((hw.get("gpus") or [{}])[0].get("name", "")) if hw.get("source") == "read" and hw.get("gpus") else (rec.get("hardware_declared") or "hw undeclared")
+    if hw.get("source") == "read" and len(hw.get("gpus") or []) > 1: gpu = f"{len(hw['gpus'])}× {gpu}"
+    parts = [f"Plimsoll {rec['plimsoll']}"]
+    if dec: parts.append("decode " + " / ".join(f"{c['median']:.0f} @{k(c['depth']) if c['depth'] > 200 else '0'}" for c in [dec[0], dec[-1]][: 1 if len(dec) == 1 else 2]))
+    if p32: parts.append(f"prefill {k(p32['median'])} @{k(p32['depth'])}")
+    if rec["derived"].get("agent_turn_s"): parts.append(f"agent turn {rec['derived']['agent_turn_s']:.1f} s")
+    parts += [gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), os.path.basename(str(rec["model"]))]
+    prec = (hw.get("weights_active") or {}).get("precision")                  # read from the weights; added only when the name does not say it
+    la = (hw.get("weights_active") or {}).get("loaded_as")
+    if prec and (la or prec.lower() not in parts[-1].lower()): parts.append(f"{prec} weights" + (f", {la}" if la else ""))
+    rl = rec.get("roofline") or {}
+    over = max([c["ratio"] for c in rl.get("cells") or []] or [0])
+    if over > 1: parts.append(f"{over:.1f}x memory ceiling ({'drafter' if rl.get('speculation_in_argv') else 'declared' if rl.get('speculation_declared') else 'bursts'})")
+    parts.append(f"canary {rec['canary']['passed']}/{rec['canary']['of']}")
+    if rec.get("void"): parts.append("VOID")
+    if rec.get("receipt_sha"): parts.append("#" + rec["receipt_sha"][:6])
+    return " · ".join(parts)
+
+def canon(o):
+    """Canonical form shared with the web runner: integral floats as ints (JS has one number type), keys sorted, UTF-8."""
+    if isinstance(o, float): return int(o) if o.is_integer() else o
+    if isinstance(o, dict): return {k: canon(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)): return [canon(v) for v in o]
+    return o
+
+def receipt_sha(rec):
+    r = {k: v for k, v in rec.items() if k not in ("receipt_sha", "label")}
+    return hashlib.sha256(json.dumps(canon(r), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+def verify(path):
+    rec = json.load(open(path, encoding="utf-8")); ok = True
+    if receipt_sha(rec) != rec.get("receipt_sha"): print("HASH MISMATCH: receipt edited after the run"); ok = False
+    for c in rec["cells"]:
+        use = [r for r in rec["rows"] if r["cell"] == c["id"] and not r["flag"]]
+        m = med([r.get(c["metric"]) for r in use])
+        if (m is None) != (c["median"] is None) or (m is not None and abs(round(m, 2) - c["median"]) > 0.01):
+            print(f"MISMATCH {c['id']}: stored {c['median']} recomputed {m}"); ok = False
+    rl = rec.get("roofline") or {}
+    if rl.get("checked"):                                                     # re-grade the ceiling from the receipt's own hardware + weights
+        again = roofline(rec, rl["bandwidth_gbs"] if rl["bandwidth_source"] == "--bandwidth-gbs" else None, rl.get("speculation_declared", False))
+        if [(c["id"], c["status"]) for c in again["cells"]] != [(c["id"], c["status"]) for c in rl["cells"]]:
+            print("ROOFLINE MISMATCH: stored grades differ from a re-grade"); ok = False
+        if any(c["status"] == "void" for c in again["cells"]) and not rec.get("void"):
+            print("ROOFLINE: a decode cell is over the ceiling unexplained, but the receipt is not VOID"); ok = False
+    print("receipt verifies" if ok else "receipt does NOT verify"); return ok
+
+
+# ---------------------------------------------------------------- card: receipt -> card.html (+ PNG when a headless browser is present)
+def find_browsers():
+    """Every Chromium-family browser on the machine, PLIMSOLL_BROWSER first. A browser can be present and still refuse to
+    take a headless screenshot (Edge under some policies exits 0 with no file), so the card tries each in turn."""
+    cs = [os.environ.get("PLIMSOLL_BROWSER"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+          r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+          r"C:\Program Files\Microsoft\Edge\Application\msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+          "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium",
+          shutil.which("google-chrome"), shutil.which("google-chrome-stable"), shutil.which("chromium"), shutil.which("chromium-browser"),
+          shutil.which("microsoft-edge")]
+    out = []
+    for c in cs:
+        if c and os.path.exists(c) and c not in out: out.append(c)
+    return out
+
+def find_browser(): return (find_browsers() or [None])[0]
+
+def card(path, out_html=None, png=True, scale=2):
+    rec = json.load(open(path, encoding="utf-8"))
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "card", "card.js"), encoding="utf-8").read()
+    data = json.dumps({k: v for k, v in rec.items() if k != "rows"}).replace("</", "<\\/")
+    html = ('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Plimsoll card</title>'
+            '<style>html,body{margin:0;width:1080px;height:1350px;overflow:hidden;background:#0B0A08}</style></head>'
+            f'<body><div id="c"></div><script>{js}</script><script>PlimsollCard.render({data}, document.getElementById("c"));</script></body></html>')
+    out_html = out_html or os.path.splitext(path)[0] + "-card.html"
+    open(out_html, "w", encoding="utf-8").write(html); print("wrote", out_html)
+    if not png: return
+    bs = find_browsers()
+    if not bs: print("no headless browser found; open the HTML and screenshot it, or set PLIMSOLL_BROWSER"); return
+    import tempfile
+    out_png = os.path.splitext(out_html)[0] + ".png"
+    if os.path.exists(out_png): os.remove(out_png)                           # never leave an older card looking like this run's
+    url = "file:///" + os.path.abspath(out_html).replace("\\", "/").lstrip("/") + f"?v={time.time_ns()}"
+    for b in bs:
+        prof = tempfile.mkdtemp(prefix="plimsoll-browser-")                   # the browser's scratch profile, outside the output folder
+        try:
+            subprocess.run([b, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", f"--force-device-scale-factor={scale}",
+                            "--window-size=1080,1350", f"--user-data-dir={prof}", f"--screenshot={os.path.abspath(out_png)}", url],
+                           capture_output=True, timeout=120)
+        except Exception: pass
+        for _ in range(20):                                                   # the browser's helpers let go of the profile a moment after it exits
+            shutil.rmtree(prof, ignore_errors=True)
+            if not os.path.exists(prof): break
+            time.sleep(0.25)
+        if os.path.exists(out_png): print("wrote", out_png); return
+    print("no PNG: tried " + ", ".join(os.path.basename(b) for b in bs) + " (open the HTML instead, or set PLIMSOLL_BROWSER)")
+
+
+def export_workload(out):
+    w = {"plimsoll": SPEC, "workload_sha": WORKLOAD_SHA, "gen_version": GEN_VERSION, "vocab": VOCAB, "topics": TOPICS, "langs": LANGS,
+         "aspects": ASPECTS, "templates": TEMPLATES, "facts": FACTS, "prefill_grid": PREFILL_GRID, "decode_grid": DECODE_GRID}
+    json.dump(w, open(out, "w", encoding="utf-8"), indent=1, ensure_ascii=False); print("wrote", out, WORKLOAD_SHA)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Plimsoll v0.1 — decode/prefill speed standard")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--url", required=True); r.add_argument("--model")
+    r.add_argument("--extra", help="JSON merged into every request (sampling, thinking settings). Hold it fixed across anything you compare.")
+    r.add_argument("--tier", choices=["quick", "full"], default="quick")
+    r.add_argument("--reps", type=int, default=5); r.add_argument("--gen", type=int, default=512)
+    r.add_argument("--max-depth", type=int); r.add_argument("--max-conc", type=int, default=64)
+    r.add_argument("--canary-tokens", type=int, default=4096); r.add_argument("--soak", type=int, default=0)
+    r.add_argument("--gpus", help="GPU indices to read and sample, e.g. 0,1 (default all). AMD on Linux: the N of /sys/class/drm/cardN")
+    r.add_argument("--gpu-vendor", choices=["auto", "nvidia", "amd"], default="auto", help="auto = NVIDIA if nvidia-smi answers, otherwise AMD")
+    r.add_argument("--hw", help="self-declared hardware text (used when it cannot be read)")
+    r.add_argument("--no-hw", action="store_true"); r.add_argument("--full-hash", action="store_true")
+    r.add_argument("--speculative", action="store_true", help="declare speculative decoding the argv does not show; required to exceed the bandwidth ceiling")
+    r.add_argument("--weights", help="path to the weights file/dir, when the server's argv does not show it")
+    r.add_argument("--bandwidth-gbs", type=float, help="peak memory bandwidth of the GPUs serving, if not in the NVIDIA/AMD spec table")
+    r.add_argument("--no-mask", action="store_true", help="keep network addresses and home-folder user names in the receipt (masked by default)")
+    r.add_argument("--out", default=None)
+    v = sub.add_parser("verify"); v.add_argument("receipt")
+    dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra")
+    wk = sub.add_parser("workload"); wk.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "workload.json"))
+    cd = sub.add_parser("card"); cd.add_argument("receipt"); cd.add_argument("--out"); cd.add_argument("--no-png", action="store_true"); cd.add_argument("--scale", type=int, default=2)
+    a = ap.parse_args()
+    if a.cmd == "verify": sys.exit(0 if verify(a.receipt) else 1)
+    if a.cmd == "doctor": sys.exit(1 if doctor(a.url, parse_extra(a.extra), a.model)["blocked"] else 0)
+    if a.cmd == "workload": return export_workload(a.out)
+    if a.cmd == "card": return card(a.receipt, a.out, not a.no_png, a.scale)
+    rec = Run(a).go()
+    out = a.out or f"plimsoll-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    json.dump(rec, open(out, "w", encoding="utf-8"), indent=1)
+    print("\n" + rec["label"]); print("void: " + "; ".join(rec["void"]) if rec["void"] else "receipt valid"); print("wrote", out)
+    card(out)
+
+
+if __name__ == "__main__":
+    main()

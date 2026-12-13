@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plimsoll Bench — runner</title>
+<style>
+  :root{--ground:#0B0A08;--panel:#141210;--ink:#F5F1E6;--ink-2:#A9A190;--ink-3:#8B8271;--rule:#2A2419;--rule-2:#3B3324;--amber:#E0AE3E;--alarm:#D2553A;--neon:#3FE0C8}
+  *{box-sizing:border-box}
+  /* the same header, tokens and type stacks as the site (site/style.css). No web font is loaded here: this page asks nothing of any
+     host but its own and the endpoint under test, so the stacks fall back to the system's mono and sans. */
+  :root{--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+  body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+  .top{position:sticky;top:0;z-index:10;background:rgba(11,10,8,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+  .top .wrap{max-width:1480px;margin:0 auto;padding-inline:20px;display:flex;align-items:center;justify-content:space-between;gap:16px;height:60px}
+  .brand{font-family:var(--mono);font-weight:600;letter-spacing:.08em;color:var(--ink);text-transform:uppercase;font-size:14px;display:flex;align-items:center;gap:10px;text-decoration:none}
+  .brand i{width:12px;height:12px;border:1.5px solid var(--amber);border-radius:50%;display:inline-block;box-shadow:inset 0 0 0 3px var(--ground),inset 0 0 0 5px var(--amber)}
+  .brand .v{color:var(--ink-3);font-weight:500;letter-spacing:.12em;font-size:12px}
+  .top nav{display:flex;gap:22px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+  .top nav a{color:var(--ink-2);text-decoration:none}.top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--amber)}
+  main{max-width:1120px;margin:0 auto;padding:22px 20px 80px}
+  h1{margin:0;font:600 24px/1.15 var(--mono);letter-spacing:-.01em}
+  .lede{color:var(--ink-2);margin:10px 0 6px;max-width:760px}
+  /* wide screens: settings in a rail that stays put, the run beside it */
+  @media (min-width:1360px){
+    main{max-width:1480px}
+    .app{display:grid;grid-template-columns:380px minmax(0,1fr);gap:32px;align-items:start}
+    .rail{position:sticky;top:82px;max-height:calc(100vh - 100px);overflow-y:auto;padding-right:6px;scrollbar-width:thin}
+    .rail .grid,.rail .opts{grid-template-columns:1fr}
+    .rail .anim{margin-left:0;flex-basis:100%}
+    .work .btns{margin-top:0}
+  }
+  @media (max-width:640px){.top nav{gap:14px;font-size:11px}.top nav a.opt,.brand .v{display:none}}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;margin-top:18px}
+  label{display:block;color:var(--ink-3);font-size:13px;letter-spacing:.04em}
+  input,textarea{width:100%;margin-top:4px;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);padding:8px 10px;font:14px/1.4 ui-monospace,Consolas,monospace}
+  .full{grid-column:1/-1}
+  .btns{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+  button{background:var(--amber);color:#1a1408;border:0;padding:10px 18px;font:700 14px/1 system-ui;letter-spacing:.04em;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--rule-2)}
+  button:disabled{opacity:.35;cursor:default}
+  #status{margin-top:18px;font:600 14px/1.4 ui-monospace,Consolas,monospace;color:var(--neon)}
+  #status.bad{color:var(--alarm)}
+  .bar{height:3px;background:var(--rule);margin-top:6px}.bar i{display:block;height:3px;background:var(--neon);width:0;transition:width .3s}
+  #labelrow{display:none;gap:10px;align-items:stretch;margin-top:14px}#labelrow #label{flex:1;margin-top:0}#labelrow button{white-space:nowrap}
+  #label{margin-top:14px;padding:12px 14px;border:1px solid var(--rule-2);background:var(--panel);font:14px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;display:none}
+  .two{display:grid;grid-template-columns:540px 1fr;gap:22px;margin-top:20px;align-items:start}
+  #cardwrap{width:540px;height:675px;overflow:hidden;border:1px solid var(--rule-2);background:var(--panel)}
+  #cardwrap>div{transform:scale(.5);transform-origin:0 0}
+  table{border-collapse:collapse;width:100%;font:13px/1.4 ui-monospace,Consolas,monospace}
+  td,th{border-bottom:1px solid var(--rule);padding:4px 6px;text-align:right}th{color:var(--ink-3);font-weight:400}td:first-child,th:first-child{text-align:left}
+  .flag{color:var(--alarm)}
+  #log{margin-top:14px;height:180px;overflow:auto;background:#070605;border:1px solid var(--rule);padding:8px;font:12px/1.45 ui-monospace,Consolas,monospace;color:var(--ink-2);white-space:pre-wrap}
+  .note{color:var(--ink-3);font-size:13px;margin-top:8px}
+  .settings .lbl{display:block;color:var(--ink-3);font-size:13px;letter-spacing:.04em}.settings .lbl i{color:var(--amber);font-style:normal}
+  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+  .opt{border:1px solid var(--rule-2);background:var(--panel);padding:9px 11px;cursor:pointer;color:var(--ink)}
+  .opt:has(input:checked){border-color:var(--amber);box-shadow:inset 3px 0 0 var(--amber)}
+  .opt input{width:auto;accent-color:var(--amber);margin:0 7px 0 0;vertical-align:-1px}.opt b{font-size:14px}.opt small,.think small{display:block;color:var(--ink-3);font-size:12px;margin-top:3px}
+  .think{margin-top:10px;color:var(--ink-2);font-size:13px}.think select{background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);padding:5px 8px;margin-left:6px;font:13px system-ui}
+  #extra{margin-top:8px}#extraMsg{font:13px/1.4 ui-monospace,Consolas,monospace;color:var(--alarm);margin-top:4px;min-height:0}
+  .sent{margin-top:6px;color:var(--ink-3);font-size:12.5px}.sent code{color:var(--neon);word-break:break-all}
+  .anim{display:flex;align-items:center;gap:6px;color:var(--ink-2);font-size:13px;margin-left:auto}.anim input{width:auto;margin:0;accent-color:var(--amber)}
+  #stage{margin-top:16px;border:1px solid var(--rule-2);background:linear-gradient(180deg,#100e0b,#0B0A08);padding:14px}
+  #stage.off{display:none}
+  .st-grid{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:14px}
+  .st-box{min-width:0}.st-h{color:var(--ink-3);font:600 11.5px/1.2 system-ui;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .st-h span{color:var(--ink)}
+  .st-box canvas{display:block;width:100%;height:230px}
+  .st-mid{text-align:center}.st-mid .st-h{color:var(--amber)}
+  #bigNum{font:500 60px/1 var(--mono);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:6px}
+  #bigUnit{color:var(--ink-3);font:12px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;margin-top:4px}
+  #scope{height:84px!important;margin-top:10px}
+  #ticker{height:58px;overflow:hidden;margin-top:8px;text-align:left;font:12px/1.4 ui-monospace,Consolas,monospace;color:#6f6758;white-space:pre-wrap;word-break:break-word;
+    -webkit-mask-image:linear-gradient(180deg,transparent,#000 60%);mask-image:linear-gradient(180deg,transparent,#000 60%)}
+  .st-row{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}.st-k{color:var(--ink-3);font:600 11px/1 system-ui;letter-spacing:.14em;text-transform:uppercase}
+  #lights{display:flex;gap:5px}#lights i{width:11px;height:11px;border-radius:50%;border:1px solid var(--rule-2);display:block}
+  #lights i.ok{background:#35C08C;border-color:#35C08C}#lights i.bad{background:var(--alarm);border-color:var(--alarm)}#lights i.now{border-color:var(--amber)}
+  #cellgrid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,7px);gap:2px}#cellgrid i{width:7px;height:7px;background:var(--rule);display:block}
+  #cellgrid i.done{background:var(--neon);opacity:.75}#cellgrid i.flag{background:var(--alarm)}#cellgrid i.now{background:var(--amber)}
+  @keyframes pl-pulse{50%{opacity:.35}}
+  @media (max-width:760px){.grid,.two,.opts,.st-grid{grid-template-columns:1fr}.two>*{min-width:0}#cardwrap{width:100%;max-width:540px}table{display:block;overflow-x:auto}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="../" aria-label="Plimsoll Bench home"><i aria-hidden="true"></i>Plimsoll Bench <span class="v" id="ver">v0.1 · quick tier</span></a>
+  <nav aria-label="Site"><a class="opt" href="../">About</a><a href="./" aria-current="page">Runner</a><a href="../SPEC.txt">Spec</a><a href="../plimsoll-bench-0.1.zip">Download</a></nav>
+</div></header>
+<main>
+<div class="app">
+<aside class="rail">
+<h1>Run the quick tier</h1>
+<p class="lede">Point it at your own OpenAI-compatible endpoint. It measures decode and prefill by real tokens in context, checks the
+model still answers correctly, and gives you a receipt and a card. Everything runs in this tab; nothing is sent anywhere but your endpoint.</p>
+
+<div class="grid">
+  <label>Endpoint<input id="url" value="http://127.0.0.1:8080"></label>
+  <label>Model id (blank = the server's first)<input id="model"></label>
+  <div class="full settings"><span class="lbl">Request settings <i>— if unsure, leave these as they are</i></span>
+    <div class="opts">
+      <label class="opt"><input type="radio" name="preset" value="standard" checked><b>Standard</b><small>temperature 1.0 · top_p 0.95 · top_k 20. Recommended: your numbers compare with everyone else's.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="server"><b>Server defaults</b><small>Send no sampling settings; the engine uses its own.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="custom"><b>Custom</b><small>Advanced: write your own JSON.</small></label>
+    </div>
+    <label class="think">Thinking <select id="think"><option value="as-served" selected>as served (recommended)</option><option value="off">off</option><option value="on">on</option></select>
+      <small>off/on sends <code>chat_template_kwargs.enable_thinking</code>; some models ignore it. Thinking tokens are timed either way.</small></label>
+    <textarea id="extra" rows="3" spellcheck="false" hidden></textarea>
+    <div id="extraMsg"></div>
+    <div class="sent">Sent with every request: <code id="sentPreview"></code></div>
+  </div>
+  <label class="full">Your hardware (a browser cannot read it — GPU, clocks, power cap; the CLI reads it for you)<input id="hw" placeholder="e.g. RTX 5070 12 GB, stock, drives the display"></label>
+</div>
+<div class="note">You can switch tabs or minimise the window while it runs: the timing runs in a background worker that checks itself for stalls. Keep the tab open. If this GPU also drives your screen, switching away gives slightly cleaner short-prompt numbers. For concurrency, energy and hardware read from the machine, use the CLI (<code>plimsoll.py run --tier full</code>).</div>
+</aside>
+<section class="work">
+<div class="btns"><button id="go">Run the quick tier</button><button class="ghost" id="dlr" disabled title="Ready when a run finishes">Download receipt</button><button class="ghost" id="dlc" disabled title="Ready when a run finishes">Download card PNG</button>
+  <label class="anim"><input type="checkbox" id="anim" checked> Animate the run</label></div>
+<div class="note" id="est">A run took 5 to 8 minutes on an RTX 5070 with a 4B model; slower decode takes longer. A live estimate appears once the first round is done.</div>
+<div id="status">idle</div><div class="bar"><i id="prog"></i></div>
+<section id="stage">
+  <div class="st-grid">
+    <div class="st-box"><div class="st-h">Context <span id="depthTxt">0</span> tokens</div><canvas id="hull"></canvas></div>
+    <div class="st-box st-mid"><div class="st-h" id="phase">ready</div><div id="bigNum">—</div><div id="bigUnit">tokens / s</div><canvas id="scope"></canvas><div id="ticker"></div></div>
+    <div class="st-box"><div class="st-h">Your curve, as it is measured</div><canvas id="curve"></canvas></div>
+  </div>
+  <div class="st-row"><span class="st-k">Canary</span><div id="lights"></div><span class="st-k" style="margin-left:auto">Cells</span><div id="cellgrid"></div></div>
+</section>
+<div id="labelrow"><div id="label"></div><button class="ghost" id="cpl">Copy label</button></div>
+<div class="two">
+  <div id="cardwrap"><div id="card"></div></div>
+  <div><table id="cells"><thead><tr><th>cell</th><th>depth</th><th>median</th><th>IQR</th><th>n</th><th></th></tr></thead><tbody></tbody></table><div id="log"></div></div>
+</div>
+</section>
+</div>
+</main>
+<script src="../card/card.js"></script>
+<script>
+"use strict";
+const SPEC = "0.1", $ = id => document.getElementById(id);
+let W = null, receipt = null, running = false, voidReasons = [];
+const log = s => { const e = $("log"); e.textContent += s + "\n"; e.scrollTop = e.scrollHeight; };
+const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : ""; $("phase").textContent = s; };
+
+// ---- shared definitions with plimsoll.py (python's med averages the two middles; quant is linear interpolation)
+const med = v => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+const quant = (v, q) => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const k = (v.length - 1) * q, f = Math.floor(k), c = Math.min(f + 1, v.length - 1); return v[f] + (v[c] - v[f]) * (k - f); };
+const r2 = x => x == null ? null : Math.round(x * 100) / 100;
+const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = s => { let c = 0xFFFFFFFF; for (const b of new TextEncoder().encode(s)) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function filler(words, seed) {
+  const r = rng(seed), out = []; let n = 0;
+  while (n < words) { const k = Math.min(8 + Math.floor(r() * 9), words - n), w = [];
+    for (let i = 0; i < k; i++) w.push(W.vocab[Math.floor(r() * W.vocab.length)]);
+    const s = w.join(" "); out.push(s[0].toUpperCase() + s.slice(1) + "."); n += k; }
+  return out.join(" ");
+}
+async function zratio(text) {
+  const b = new TextEncoder().encode(text); if (text.length < 400) return null;
+  const cs = new Blob([b]).stream().pipeThrough(new CompressionStream("deflate"));
+  return (await new Response(cs).arrayBuffer()).byteLength / b.length;
+}
+const kk = n => n == null ? "?" : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, "") + "K" : String(Math.round(n));
+
+// ---- request settings: presets by default, raw JSON only behind "Custom", the bench's own keys refused (same list as plimsoll.py)
+const RESERVED = ["model", "messages", "prompt", "max_tokens", "max_completion_tokens", "n_predict", "stream", "stream_options", "n", "seed", "stop", "best_of", "echo"];
+const STANDARD = { temperature: 1.0, top_p: 0.95, top_k: 20 };
+const presetOf = () => document.querySelector("input[name=preset]:checked").value;
+function settings() {
+  const preset = presetOf(), think = $("think").value; let extra = {}, err = null;
+  if (preset === "standard") extra = { ...STANDARD };
+  if (preset === "custom") { const t = $("extra").value.trim();
+    if (t) { try { extra = JSON.parse(t); } catch (e) { err = "Not valid JSON (" + e.message + '). Example: {"temperature": 0.7, "top_p": 0.9}'; }
+      if (!err && (extra === null || typeof extra !== "object" || Array.isArray(extra))) err = 'Must be a JSON object, e.g. {"temperature": 0.7}';
+      if (!err) { const bad = Object.keys(extra).filter(k => RESERVED.includes(k));
+        if (bad.length) err = `Remove ${bad.join(", ")}: the bench sets ${bad.length > 1 ? "these" : "this"} itself on every request. Only sampling and thinking settings belong here.`; } } }
+  if (!err && think !== "as-served") extra = { ...extra, chat_template_kwargs: { ...(extra.chat_template_kwargs || {}), enable_thinking: think === "on" } };
+  return { preset, think, extra: err ? null : extra, err };
+}
+function refreshSettings() {
+  const p = presetOf(); $("extra").hidden = p !== "custom";
+  if (p === "custom" && !$("extra").value.trim()) $("extra").value = JSON.stringify(STANDARD);
+  const s = settings(); $("extraMsg").textContent = s.err || "";
+  $("sentPreview").textContent = s.err ? "— fix the JSON above —" : Object.keys(s.extra).length ? JSON.stringify(s.extra) : "nothing extra (the server's own defaults)";
+  if (!running) $("go").disabled = !!s.err;
+}
+const FORM = ["url", "model", "hw", "think", "extra"];
+function saveForm() { try { const o = { preset: presetOf() }; for (const k of FORM) o[k] = $(k).value; localStorage.setItem("plimsoll-form", JSON.stringify(o)); } catch (e) {} }
+function loadForm() { try { const o = JSON.parse(localStorage.getItem("plimsoll-form") || "null"); if (!o) return;
+  for (const k of FORM) if (o[k] != null) $(k).value = o[k];
+  const r = document.querySelector(`input[name=preset][value="${o.preset}"]`); if (r) r.checked = true; } catch (e) {} }
+
+// ---- the stage: a hull whose waterline is the context, a token scope, the curve as it is measured.
+// The page usually shares the GPU being measured, and a 30 fps GPU-drawn version cost 12% decode at depth 0 in an interleaved A/B
+// (2026-12-10, RTX 5070 driving the display). So: software canvases (willReadFrequently keeps them off the GPU), a timer instead of
+// requestAnimationFrame, FRAME_MS between frames, no CSS animations, and nothing per token but an array push.
+const FRAME_MS = 100;
+const V = (() => {
+  const S = { on: true, phase: "ready", kind: null, depth: 0, target: 0, limit: 65536, gen: 0, t0: 0, first: null, ttftExp: 0, ev: [], text: "",
+    water: 0, from: 0, pr: null, dec: [], pre: [], raf: 0, last: 0, numT: 0, cells: {} };
+  const C = { ink: "#F5F1E6", ink2: "#A9A190", ink3: "#8B8271", rule: "#2A2419", rule2: "#3B3324", amber: "#E0AE3E", neon: "#3FE0C8", panel: "#171410" };
+  const L = d => Math.log1p(Math.max(0, d)) / Math.log1p(S.limit);
+  function cv(id) { const c = $(id), r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const g = c.getContext("2d", { willReadFrequently: true }); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height); return [g, r.width, r.height]; }
+  function hull(now) {
+    const [g, w, h] = cv("hull"), deck = 22, keel = h - 16, y = d => keel - (keel - deck - 8) * L(d);
+    g.beginPath(); g.moveTo(14, deck); g.lineTo(w - 48, deck); g.quadraticCurveTo(w - 14, deck - 8, w - 10, deck - 10);
+    g.quadraticCurveTo(w - 22, keel - 30, w - 70, keel); g.lineTo(46, keel); g.quadraticCurveTo(16, keel - 6, 14, keel - 40); g.closePath();
+    g.fillStyle = C.panel; g.fill(); g.strokeStyle = C.rule2; g.lineWidth = 1.5; g.stroke();
+    g.font = "10px system-ui"; g.textAlign = "left";
+    let ly = 1e9; for (const d of [1024, 4096, 16384, 32768, 65536, 131072, 262144].filter(d => d <= S.limit)) {
+      const yy = y(d); g.strokeStyle = C.rule2; g.beginPath(); g.moveTo(22, yy); g.lineTo(34, yy); g.stroke();
+      if (ly - yy >= 12) { g.fillStyle = C.ink3; g.fillText(kk(d), 38, yy + 3.5); ly = yy; } }
+    const wy = y(S.water), ph = now / 600;   // water: translucent over the hull, a moving surface
+    g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 6) g.lineTo(x, wy + Math.sin(x / 22 + ph) * 2.2 + Math.sin(x / 9 - ph * 1.7) * 0.8); g.lineTo(w, h); g.closePath();
+    const gr = g.createLinearGradient(0, wy, 0, h); gr.addColorStop(0, "rgba(63,224,200,.22)"); gr.addColorStop(1, "rgba(63,224,200,.04)"); g.fillStyle = gr; g.fill();
+    g.beginPath(); for (let x = 0; x <= w; x += 6) { const yy = wy + Math.sin(x / 22 + ph) * 2.2 + Math.sin(x / 9 - ph * 1.7) * 0.8; x ? g.lineTo(x, yy) : g.moveTo(x, yy); }
+    g.strokeStyle = "rgba(63,224,200,.75)"; g.lineWidth = 1.2; g.stroke();
+    const mx = w * 0.5; g.strokeStyle = C.amber; g.lineWidth = 2.2;   // the Plimsoll mark rides the waterline
+    g.beginPath(); g.arc(mx, wy, 10, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(mx - 22, wy); g.lineTo(mx + 22, wy); g.stroke();
+    g.fillStyle = C.ink; g.font = "600 12px system-ui"; g.fillText(kk(S.water), mx + 28, wy + 4);
+  }
+  function scope(now) {
+    const [g, w, h] = cv("scope"); g.strokeStyle = C.rule; g.beginPath(); g.moveTo(0, h - .5); g.lineTo(w, h - .5); g.stroke();
+    if (S.kind && S.first == null && S.ttftExp > 0) {   // prefill: a bar that fills at the measured prefill speed
+      const f = Math.min(0.97, (now - S.t0) / S.ttftExp); g.fillStyle = "rgba(224,174,62,.18)"; g.fillRect(0, h * 0.3, w, h * 0.4);
+      g.fillStyle = C.amber; g.fillRect(0, h * 0.3, w * f, h * 0.4); g.fillStyle = C.ink; g.font = "600 12px system-ui"; g.textAlign = "center";
+      g.fillText(`reading ${kk(S.target)} tokens`, w / 2, h * 0.5 + 4); return; }
+    const ev = S.ev, span = 3000; if (ev.length < 2) return;
+    let mx = 1; for (let i = Math.max(1, ev.length - 400); i < ev.length; i++) mx = Math.max(mx, 1000 / Math.max(0.2, ev[i] - ev[i - 1]));
+    mx = Math.min(mx, 3 * (S.live || mx)); g.strokeStyle = "rgba(63,224,200,.85)"; g.lineWidth = 1.4; g.beginPath();
+    for (let i = ev.length - 1; i > 0; i--) { const x = w - (now - ev[i]) / span * w; if (x < 0) break;
+      const r = 1000 / Math.max(0.2, ev[i] - ev[i - 1]), hh = Math.min(1, r / mx) * (h - 6); g.moveTo(x, h - 1); g.lineTo(x, h - 1 - hh); }
+    g.stroke();
+  }
+  function curve() {
+    const [g, w, h] = cv("curve"), pad = 30, half = (h - 14) / 2;
+    const panel = (pts, top, color, name) => {
+      const ymax = Math.max(1, ...pts.map(p => p[1])) * 1.18, X = d => pad + (w - pad - 8) * L(d), Y = v => top + half - 12 - (half - 26) * v / ymax;
+      g.strokeStyle = C.rule; g.beginPath(); g.moveTo(pad, top + half - 12); g.lineTo(w - 8, top + half - 12); g.stroke();
+      g.fillStyle = C.ink3; g.font = "10px system-ui"; g.textAlign = "left"; g.fillText(name, pad, top + 9);
+      g.textAlign = "right"; if (pts.length) g.fillText(kk(ymax / 1.18), pad - 4, Y(ymax / 1.18) + 3);
+      const by = {}; for (const [d, v] of pts) { (by[Math.round(d / 512)] = by[Math.round(d / 512)] || []).push([d, v]);
+        g.fillStyle = color; g.globalAlpha = .35; g.beginPath(); g.arc(X(d), Y(v), 2.2, 0, 7); g.fill(); g.globalAlpha = 1; }
+      const md = Object.values(by).map(a => [med(a.map(p => p[0])), med(a.map(p => p[1]))]).sort((a, b) => a[0] - b[0]);
+      g.strokeStyle = color; g.lineWidth = 1.8; g.beginPath(); md.forEach(([d, v], i) => i ? g.lineTo(X(d), Y(v)) : g.moveTo(X(d), Y(v))); g.stroke();
+      for (const [d, v] of md) { g.fillStyle = color; g.beginPath(); g.arc(X(d), Y(v), 3.6, 0, 7); g.fill(); g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(Math.round(v), X(d), Y(v) - 7); }
+      g.fillStyle = C.ink3; g.textAlign = "center"; for (const d of [0, 1024, 16384, 65536].filter(d => d <= S.limit)) g.fillText(d ? kk(d) : "0", X(d), top + half);
+    };
+    panel(S.dec, 0, C.amber, "DECODE tok/s by depth"); panel(S.pre, half + 14, C.neon, "PREFILL tok/s by depth");
+  }
+  function draw(now) {
+    const tgt = S.kind ? (S.first == null ? S.from + (S.target - S.from) * Math.min(1, S.ttftExp ? (now - S.t0) / S.ttftExp : 1) : S.target + S.gen) : S.target;
+    S.water += (tgt - S.water) * (tgt < S.water ? 0.08 : 0.35); hull(now); scope(now); curve();
+    if (now - S.numT > 120) { S.numT = now; let n = "—", u = "tokens / s";   // the big number, ten times a second
+      if (S.first != null && S.ev.length > 2) { S.live = S.wel > 0 ? (S.wgen - 1) / (S.wel / 1000) : S.live;
+        if (S.kind === "cached") { n = Math.round(S.first - S.t0); u = "ms · warm prefix + new tokens"; }
+        else if (S.kind === "prefill" || S.kind === "ttft") { n = kk(S.target / ((S.first - S.t0) / 1000)); u = "tokens / s · prefill"; }
+        else { n = Math.round(S.live); u = "tokens / s · decode"; } }
+      else if (S.kind) { n = ((now - S.t0) / 1000).toFixed(1); u = "seconds · reading the prompt"; }
+      $("bigNum").textContent = n; $("bigUnit").textContent = u; $("ticker").textContent = S.text; $("depthTxt").textContent = kk(S.water); }
+  }
+  function frame() { S.raf = 0; if (!S.on) return; draw(performance.now()); if (running || S.kind) S.raf = setTimeout(frame, FRAME_MS); }
+  const kick = () => { if (S.on && !S.raf) S.raf = setTimeout(frame, 0); };
+  return {
+    get on() { return S.on; }, set on(v) { S.on = v; $("stage").classList.toggle("off", !v); kick(); },
+    reset(limit) { Object.assign(S, { limit: limit || 65536, dec: [], pre: [], water: 0, text: "", cells: {} }); $("lights").innerHTML = "<i></i>".repeat(16); $("cellgrid").innerHTML = ""; kick(); },
+    phase(p) { $("phase").textContent = p; },
+    begin(kind, target) { if (!S.on) return; Object.assign(S, { kind, target: target || 0, from: 0, gen: 0, t0: performance.now(), first: null, live: null, wel: 0, wgen: 0,
+      ttftExp: (target || 0) / (S.pr || 3000) * 1000 }); S.ev.length = 0; kick(); },
+    tok(n, s, el, gen) { if (!S.on) return; const now = performance.now(); if (S.first == null) S.first = now;
+      for (let i = n - 1; i >= 0; i--) S.ev.push(now - i * 30 / n); S.gen += n; S.wel = el; S.wgen = gen;
+      if (S.ev.length > 6000) S.ev.splice(0, 3000); if (s) S.text = (S.text + s).slice(-700); },
+    end(m) { if (m && m.prompt_tokens >= 1000 && m.ttft_ms && (m.cached || 0) < 64) S.pr = m.prompt_tokens / (m.ttft_ms / 1000);
+      if (m && m.prompt_tokens) S.target = m.prompt_tokens + (m.completion_tokens || 0); S.kind = null; },
+    point(cell, m) { if (cell.kind === "decode" && cell.cls === "prose" && m.tok_s) S.dec.push([m.prompt_tokens, m.tok_s]);
+      if (cell.kind === "prefill" && m.tok_s) S.pre.push([m.prompt_tokens, m.tok_s]); },
+    unpoint(cell) { if (cell.kind === "decode" && cell.cls === "prose") S.dec = S.dec.filter(p => Math.abs(p[0] - cell.depth) > 0.2 * cell.depth + 300);
+      if (cell.kind === "prefill") S.pre = S.pre.filter(p => Math.abs(p[0] - cell.depth) > 0.2 * cell.depth + 300); },
+    light(i, cls) { const e = $("lights").children[i]; if (e) e.className = cls; },
+    grid(cells, reps) { $("cellgrid").innerHTML = ""; for (const c of cells) for (let r = 0; r < reps; r++) { const e = document.createElement("i"); e.title = `${c.id} rep ${r + 1}`; $("cellgrid").appendChild(e); S.cells[c.id + "|" + r] = e; } },
+    cell(id, rep, cls) { const e = S.cells[id + "|" + rep]; if (e) e.className = cls; },
+  };
+})();
+
+// ---- the measuring worker (worker.js): request, stream and clock run off the page's main thread, so a hidden tab
+// does not slow the measurement. Its own 50 ms heartbeat is the check: a request during which the worker stalled is flagged.
+// Hidden time and the page's own timer lag are recorded in the receipt as facts, not reasons to void.
+const MW = new Worker("worker.js"); let mwId = 0; const mwPend = {}; let vzOn = false;
+MW.onmessage = e => { const m = e.data;
+  if (m.tok != null) { if (vzOn) V.tok(m.tok, m.s, m.el, m.gen); return; }
+  const p = mwPend[m.id]; if (!p) return; delete mwPend[m.id]; m.ok ? p[0](m) : p[1](new Error(m.error)); };
+const mw = msg => new Promise((res, rej) => { const id = ++mwId; mwPend[id] = [res, rej]; MW.postMessage(Object.assign({ id }, msg)); });
+let lagMax = 0, lagT = 0, lagTimer = null, hiddenMs = 0, hiddenAt = null, hiddenEvents = 0;
+function guardStart() { lagMax = 0; hiddenMs = 0; hiddenEvents = 0; hiddenAt = document.hidden ? performance.now() : null; lagT = performance.now();
+  lagTimer = setInterval(() => { const now = performance.now(); lagMax = Math.max(lagMax, now - lagT - 250); lagT = now; }, 250); return mw({ op: "start" }); }
+async function guardStop() { clearInterval(lagTimer); if (hiddenAt != null) { hiddenMs += performance.now() - hiddenAt; hiddenAt = null; } return mw({ op: "stop" }); }
+document.addEventListener("visibilitychange", () => { if (!running) return;
+  if (document.hidden) { hiddenAt = performance.now(); hiddenEvents++; } else if (hiddenAt != null) { hiddenMs += performance.now() - hiddenAt; hiddenAt = null; } });
+const STALL_MS = 100;
+
+// ---- the one measured request (rules of SPEC §1)
+async function chat(c, content, max_tokens, seed, vz) {
+  const body = Object.assign({ model: c.model, messages: [{ role: "user", content }], max_tokens, stream: true, stream_options: { include_usage: true }, seed }, c.extra);
+  if (vz) V.begin(vz[0], vz[1]); vzOn = !!vz;
+  let m; try { m = (await mw({ op: "chat", url: c.url, body })).result; } finally { vzOn = false; }
+  V.end({ prompt_tokens: m.prompt_tokens, completion_tokens: m.completion_tokens, ttft_ms: m.ttft_ms, cached: m.cached });
+  return m;
+}
+async function tryJSON(u) { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+
+async function discover(url) {
+  const models = await tryJSON(url + "/v1/models");
+  if (!models) throw new Error(`cannot reach ${url}/v1/models — is the server up, does it allow this page's origin (CORS), and did the browser ask to reach local devices? On an https page, a plain-http endpoint must be localhost or 127.0.0.1.`);
+  const m0 = (models.data || [{}])[0], info = { url, model: m0.id, ctx_limit: m0.max_model_len ?? null };
+  const props = await tryJSON(url + "/props");
+  if (props && props.build_info) {
+    Object.assign(info, { engine: "llama.cpp", engine_build: props.build_info, ctx_limit: (props.default_generation_settings || {}).n_ctx || info.ctx_limit,
+      model_path: props.model_path, slots: props.total_slots });
+    if (props.chat_template) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(props.chat_template));
+      info.chat_template_sha = [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 12); }
+  } else {
+    const sg = await tryJSON(url + "/get_server_info"), ver = await tryJSON(url + "/version");
+    if (sg && (sg.version || sg.context_length)) Object.assign(info, { engine: "sglang", engine_build: sg.version, ctx_limit: sg.context_length || info.ctx_limit, model_path: sg.model_path });
+    else if (ver && ver.version) Object.assign(info, { engine: "vllm", engine_build: ver.version, model_path: m0.root });
+    else info.engine = m0.owned_by || "unknown";
+  }
+  const host = new URL(url).hostname; info.loopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(host);
+  if (!info.loopback) { const t = []; for (let i = 0; i < 9; i++) { const a = performance.now(); await tryJSON(url + "/v1/models"); t.push(performance.now() - a); } info.rtt_ms_median = r2(med(t)); }
+  return info;
+}
+
+async function run() {
+  running = true; voidReasons = []; $("go").disabled = true; $("dlr").disabled = $("dlc").disabled = true;
+  $("labelrow").style.display = "none"; document.querySelector("#cells tbody").innerHTML = ""; $("log").textContent = "";
+  const st = settings(); if (st.err) { status(st.err, true); running = false; $("go").disabled = false; return; }
+  saveForm(); V.on = $("anim").checked; $("anim").disabled = true;
+  const c = { url: $("url").value.replace(/\/+$/, ""), extra: st.extra };
+  const started = new Date().toISOString(); await guardStart();
+  try {
+    W = W || await (await fetch("workload.json")).json();
+    status("reading the server"); const info = await discover(c.url); c.model = $("model").value.trim() || info.model || "default";
+    log(`server: ${info.engine} ${info.engine_build || ""} · ${c.model} · ctx ${info.ctx_limit}`);
+    const limit = info.ctx_limit || 32768; V.reset(limit); const nonce = Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
+    const P = (tag, words, seed, tail) => `[plimsoll ${nonce} ${tag}]\n` + (words ? filler(words, seed) + "\n\n" : "") + tail;
+    const TAIL = "Summarise the text above in one line.";
+    status("warmup"); await chat(c, "Say hello.", 32, 999, ["warmup", 20]);
+    status("calibrating depth for this tokenizer");
+    const p0 = (await chat(c, P("cal0", 0, 1, TAIL), 1, 1, ["prefill", 40])).prompt_tokens, p1 = (await chat(c, P("cal1", 3000, 2, TAIL), 1, 1, ["prefill", 4000])).prompt_tokens;
+    let overhead = p0, tpw = (p1 - p0) / 3000; log(`calibrated: overhead ${p0} tokens, ${tpw.toFixed(3)} tokens/word`);
+    const wordsFor = d => Math.max(0, Math.round((d - overhead) / tpw));
+
+    // per-run draw (SPEC §5c): prompts and canary come from a seed nobody knows before the run starts; it is revealed in the receipt
+    const sb = new Uint32Array(1); crypto.getRandomValues(sb); const drawSeed = sb[0], D = rng(drawSeed);
+    const rr = n => Math.floor(D() * n), ri = (a, b) => a + rr(b - a + 1), pick = a => a[rr(a.length)];
+    const sample = (a, k) => { const c = a.slice(), o = []; for (let i = 0; i < k; i++) o.push(c.splice(rr(c.length), 1)[0]); return o; };
+    const genPrompt = cls => { const t = rr(W.topics.length), a = rr(W.aspects.length), num = ri(1000, 9999), [w1, w2] = sample(W.vocab, 2), lang = pick(W.langs);
+      const q = W.templates[cls].replace("{topic}", W.topics[t]).replace("{aspect}", W.aspects[a]).replace("{num}", num).replace("{w1}", w1).replace("{w2}", w2).replace("{lang}", lang);
+      return [q, `${cls}:t${t}:a${a}:${num}:${w1},${w2}` + (cls === "multilingual" ? `:${lang}` : "")]; };
+    const genCanary = () => { const U = W.vocab.map(w => w.toUpperCase()), cap = w => w[0].toUpperCase() + w.slice(1), out = [];
+      const fm = [() => `${pick(U)}-${ri(1000, 9999)}-${pick(W.vocab)}-${pick(U)}`, () => `${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)}`,
+        () => Array.from({ length: 11 }, () => pick([..."abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789#!"])).join(""),
+        () => `${cap(pick(W.vocab))}/${cap(pick(W.vocab))}/${cap(pick(W.vocab))} ${ri(100, 999)}`];
+      for (let k = 0; k < 8; k++) { const e = fm[k % 4](); out.push({ kind: "echo", q: `Repeat exactly, with nothing else: ${e}`, a: e }); }
+      let a = ri(12, 99), b = ri(12, 99); out.push({ kind: "arith", q: `What is ${a} multiplied by ${b}? Reply with the number only.`, a: String(a * b) });
+      a = ri(100, 999); b = ri(100, 999); out.push({ kind: "arith", q: `What is ${a} plus ${b}? Reply with the number only.`, a: String(a + b) });
+      a = ri(500, 999); b = ri(100, 499); out.push({ kind: "arith", q: `What is ${a} minus ${b}? Reply with the number only.`, a: String(a - b) });
+      a = ri(11, 40); out.push({ kind: "arith", q: `What is ${a} squared? Reply with the number only.`, a: String(a * a) });
+      for (const [q, ans] of sample(W.facts, 4)) out.push({ kind: "fact", q: q + (/^\d+$/.test(ans) ? " Reply with the number only." : " Reply with one word."), a: ans });
+      return out; };
+    const CAN = genCanary();
+
+    // canary (SPEC §5)
+    const can = []; let ci = 0;
+    for (const x of CAN) { status(`canary ${ci + 1}/${CAN.length}`);
+      let item;
+      V.light(ci, "now");
+      try { const m = await chat(c, x.q, 4096, 4242 + ci, ["canary", 40]), ans = m._visible.trim();
+        const re = new RegExp("(?<![\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
+        const ok = x.kind === "echo" ? ans.includes(x.a) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans);
+        item = { kind: x.kind, q: x.q, pass: ok, answer: ans.slice(0, 120), finish: m.finish };
+      } catch (e) { item = { kind: x.kind, q: x.q, pass: false, answer: ("ERROR " + e.message).slice(0, 120), finish: null }; }
+      V.light(ci, item.pass ? "ok" : "bad"); can.push(item); ci++; }
+    const nOk = can.filter(x => x.pass).length, echoOk = can.filter(x => x.kind === "echo").every(x => x.pass);
+    const canary = { items: can, passed: nOk, of: can.length, pass: echoOk && nOk >= 14 };
+    log(`canary ${nOk}/${can.length} ${canary.pass ? "PASS" : "FAIL"}`); if (!canary.pass) voidReasons.push(`canary ${nOk}/${can.length}`);
+
+    // cells (SPEC §3, quick tier)
+    const cells = [{ id: "ttft_short", kind: "ttft" }];
+    for (const d of W.prefill_grid) if (d + 64 <= limit) cells.push({ id: `prefill_${d / 1024}k`, kind: "prefill", depth: d });
+    for (const d of W.decode_grid) if (d + 700 <= limit) cells.push({ id: d ? `decode_prose_${d / 1024}k` : "decode_prose_0", kind: "decode", depth: d, cls: "prose" });
+    for (const k of ["code", "json", "multilingual"]) cells.push({ id: `decode_${k}_0`, kind: "decode", depth: 0, cls: k });
+    if (16384 + 2048 + 64 <= limit) cells.push({ id: "cached_2k_on_16k", kind: "cached", depth: 16384, new: 2048 });
+    const rows = [], REPS = 5, GEN = 512, total = cells.length * REPS; let done = 0, eta = ""; V.grid(cells, REPS); const tCells = performance.now();
+
+    async function measure(cell, rep, content, maxTok, seed, target) {
+      const m = await chat(c, content, maxTok, seed, [cell.kind, target ?? (cell.kind === "cached" ? cell.depth + cell.new : 100)]); Object.assign(m, { cell: cell.id, kind: cell.kind, target_depth: target ?? null, rep, flag: null });
+      if (target && target >= 1000 && m.prompt_tokens && Math.abs(m.prompt_tokens - target) / target > 0.03) { m.flag = "depth-miss"; tpw *= (m.prompt_tokens - overhead) / Math.max(1, target - overhead); }
+      if ((cell.kind === "prefill" || cell.kind === "ttft") && (m.cached || 0) > 64) m.flag = "cached";
+      if (m.worker_lag_ms > STALL_MS) m.flag = "stalled";
+      const z = await zratio(m._text);
+      if (cell.kind === "decode") {
+        const ok = (m.completion_tokens || 0) >= 0.75 * maxTok && m.decode_s;
+        m.tok_s = ok ? r2((m.completion_tokens - 1) / m.decode_s) : null; if (!ok) m.flag = m.flag || "short";
+        if (z != null && z < 0.15) m.flag = "degenerate";
+        m.tokens_per_event = m.events && m.completion_tokens ? Math.round(m.completion_tokens / m.events * 1000) / 1000 : null;
+      }
+      if (cell.kind === "prefill") m.tok_s = m.ttft_ms && m.prompt_tokens ? r2(m.prompt_tokens / (m.ttft_ms / 1000)) : null;
+      if (cell.kind === "decode" && m._text.length >= 400) m.out_sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m._text)))].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
+      m.zlib_ratio = z == null ? null : Math.round(z * 1000) / 1000; delete m._text; delete m._visible; V.point(cell, m); V.cell(cell.id, rep, m.flag ? "flag" : "done");
+      rows.push(m); done++; $("prog").style.width = (100 * Math.min(1, done / total)).toFixed(1) + "%";
+      if (done >= cells.length && done < total) { const left = (performance.now() - tCells) / done * (total - done) / 60000; eta = left < 1 ? " · under a minute left" : ` · about ${Math.ceil(left)} min left`; } else if (done >= total) eta = "";
+      log(`${cell.id.padEnd(22)} rep ${rep}  depth ${m.prompt_tokens}  ${m.tok_s ?? m.ttft_ms}  ${m.flag || ""}`); return m;
+    }
+    async function doCell(cell, rep) {
+      const tag = `${cell.id} r${rep} ${Date.now().toString(16)}`, seed = (crc32(cell.id) & 0xffff) * 100 + rep;
+      status(`${cell.id} · rep ${rep + 1}/${REPS}${eta}`); V.cell(cell.id, rep, "now");
+      if (cell.kind === "ttft") return measure(cell, rep, P(tag, 0, 0, "Name three colours."), 16, seed);
+      if (cell.kind === "prefill") return measure(cell, rep, P(tag, wordsFor(cell.depth), seed, TAIL), 16, seed, cell.depth);
+      if (cell.kind === "decode") { const [q, pid] = genPrompt(cell.cls);
+        const m = await measure(cell, rep, P(tag, cell.depth ? wordsFor(cell.depth) : 0, seed, q), GEN, seed, cell.depth || null); m.pid = pid; return m; }
+      if (cell.kind === "cached") {
+        const prefix = `[plimsoll ${nonce} ${tag}]\n` + filler(wordsFor(cell.depth), seed);
+        await chat(c, prefix + "\n\n" + TAIL, 1, seed, ["prefill", cell.depth]);
+        const m = await measure(cell, rep, prefix + "\n" + filler(Math.round(cell.new / tpw), seed + 1) + "\n\n" + TAIL, 16, seed);
+        m.prefix_tokens_cached = m.cached; if ((m.cached || 0) < 0.9 * cell.depth) m.note = "no-prefix-cache"; return m; }
+    }
+    const order = [], R = rng(crc32(nonce));
+    for (let rep = 0; rep < REPS; rep++) { const cs = cells.slice(); for (let i = cs.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [cs[i], cs[j]] = [cs[j], cs[i]]; }
+      order.push(cs.map(x => x.id)); for (const cell of cs) await doCell(cell, rep); }
+    const summarise = () => cells.map(cl => {
+      const rs = rows.filter(r => r.cell === cl.id), use = rs.filter(r => !r.flag), key = cl.kind === "ttft" || cl.kind === "cached" ? "ttft_ms" : "tok_s";
+      const v = use.map(r => r[key]), m = med(v), q1 = quant(v, .25), q3 = quant(v, .75);
+      const o = { id: cl.id, kind: cl.kind, cls: cl.cls ?? null, metric: key, median: r2(m), iqr: m == null ? null : [r2(q1), r2(q3)], n: use.length, of: rs.length,
+        depth: med(rs.map(r => r.prompt_tokens)), flags: [...new Set(rs.filter(r => r.flag).map(r => r.flag))].sort(), notes: [...new Set(rs.filter(r => r.note).map(r => r.note))].sort() };
+      if (cl.kind === "decode") { o.tok_per_joule = null; o.tokens_per_event = med(use.map(r => r.tokens_per_event)); o.gap_p50_ms = med(use.map(r => r.gap_p50_ms)); o.gap_p99_ms = med(use.map(r => r.gap_p99_ms)); }
+      if (cl.kind === "cached") o.prefix_cached = med(rs.map(r => r.prefix_tokens_cached));
+      o.noisy = !!(m && q3 != null && (q3 - q1) / m > 0.10); return o; });
+    let summ = summarise();
+    for (const s of summ.filter(x => x.noisy)) { const cl = cells.find(x => x.id === s.id); log(`re-running noisy cell ${cl.id}`); V.unpoint(cl);
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].cell === cl.id) rows.splice(i, 1);
+      for (let rep = 0; rep < REPS; rep++) await doCell(cl, rep); }
+    summ = summarise();
+    const seen = {}; for (const r of rows) if (r.out_sha) (seen[r.out_sha] = seen[r.out_sha] || []).push(`${r.cell} r${r.rep}`);
+    const dup = Object.values(seen).filter(v => v.length > 1);
+    if (dup.length) voidReasons.push("identical outputs for different prompts (replayed or cached generation): " + dup.slice(0, 3).map(v => v.join(" = ")).join("; "));
+    for (const s of summ) { if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id}`);
+      if (s.flags.includes("cached") && s.n < s.of) voidReasons.push(`cold prefill served from cache in ${s.id}`); }
+    const wk = await guardStop(), nSt = rows.filter(r => r.flag === "stalled").length;
+    if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);
+    for (const s of summ) if (s.flags.includes("stalled") && !s.n) voidReasons.push(`every rep of ${s.id} stalled`);
+    const hw = $("hw").value.trim();
+    receipt = { plimsoll: SPEC, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
+      workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: st.preset, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
+      calibration: { overhead_tokens: overhead, tokens_per_word: Math.round(tpw * 10000) / 10000 },
+      hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: null,
+      cells: summ, concurrency: null, soak: null, order, rows,
+      timing: { clock: "worker", stall_ms: STALL_MS, worker_lag_max_ms: wk.lag_max_ms, worker_lags_over_100ms: wk.lags_over_100ms, stalled_rows: nSt,
+        page_hidden_s: Math.round(hiddenMs / 100) / 10, page_hidden_events: hiddenEvents, page_timer_lag_max_ms: Math.round(lagMax) }, void: voidReasons.length ? [...new Set(voidReasons)] : null, reproduce: "web runner, same endpoint and settings",
+      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline"] };
+    receipt.derived = derived(receipt);
+    receipt.receipt_sha = await receiptSha(receipt); receipt.label = label(receipt);
+    try { localStorage.setItem("plimsoll-last-s", String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
+    finish(); showEst();
+  } catch (e) { status("error: " + e.message, true); log("ERROR " + (e.stack || e)); guardStop().catch(() => {}); }
+  running = false; $("go").disabled = false; $("anim").disabled = false;
+}
+
+// ---- derived, label, hash: the same definitions as plimsoll.py
+const cellOf = (rec, id) => rec.cells.find(c => c.id === id);
+function decodeAt(rec, depth) {
+  const pts = rec.cells.filter(c => c.kind === "decode" && c.cls === "prose" && c.median).map(c => [c.depth, c.median]).sort((a, b) => a[0] - b[0]);
+  if (!pts.length) return null;
+  for (let i = 0; i + 1 < pts.length; i++) { const [d0, v0] = pts[i], [d1, v1] = pts[i + 1];
+    if (d0 <= depth && depth <= d1) { if (d1 === d0) return v0; const x = (Math.log1p(depth) - Math.log1p(d0)) / (Math.log1p(d1) - Math.log1p(d0)); return v0 + (v1 - v0) * x; } }
+  if (Math.abs(depth - pts[0][0]) <= 0.05 * Math.max(depth, 1) + 200) return pts[0][1];
+  return Math.abs(depth - pts[pts.length - 1][0]) <= 0.05 * depth ? pts[pts.length - 1][1] : null;
+}
+function derived(rec) {
+  const o = {}, p1 = cellOf(rec, "prefill_1k"), d0 = decodeAt(rec, 0), ca = cellOf(rec, "cached_2k_on_16k"), d16 = decodeAt(rec, 16384), p32 = cellOf(rec, "prefill_32k"), d32 = decodeAt(rec, 32768);
+  if (p1 && p1.median && d0) o.chat_reply_s = r2(p1.depth / p1.median + 300 / d0);
+  if (ca && ca.median && d16 && !ca.notes.includes("no-prefix-cache")) o.agent_turn_s = r2(ca.median / 1000 + 1000 / d16);
+  if (p32 && p32.median && d32) o.document_answer_s = r2(p32.depth / p32.median + 200 / d32);
+  return o;
+}
+function label(rec) {
+  const dec = rec.cells.filter(c => c.kind === "decode" && c.cls === "prose" && c.median).sort((a, b) => a.depth - b.depth);
+  const pre = rec.cells.filter(c => c.kind === "prefill" && c.median).sort((a, b) => a.depth - b.depth);
+  const p32 = cellOf(rec, "prefill_32k") && cellOf(rec, "prefill_32k").median ? cellOf(rec, "prefill_32k") : pre[pre.length - 1];
+  const parts = [`Plimsoll ${rec.plimsoll}`];
+  if (dec.length) parts.push("decode " + (dec.length === 1 ? [dec[0]] : [dec[0], dec[dec.length - 1]]).map(c => `${Math.round(c.median)} @${c.depth > 200 ? kk(c.depth) : "0"}`).join(" / "));
+  if (p32) parts.push(`prefill ${kk(p32.median)} @${kk(p32.depth)}`);
+  if (rec.derived.agent_turn_s) parts.push(`agent turn ${rec.derived.agent_turn_s.toFixed(1)} s`);
+  parts.push(rec.hardware_declared || "hw undeclared", `${rec.server.engine} ${rec.server.engine_build || ""}`.trim(), String(rec.model).split(/[\\/]/).pop());
+  parts.push(`canary ${rec.canary.passed}/${rec.canary.of}`); if (rec.void) parts.push("VOID"); if (rec.receipt_sha) parts.push("#" + rec.receipt_sha.slice(0, 6));
+  return parts.join(" · ");
+}
+function canon(o) { if (Array.isArray(o)) return o.map(canon); if (o && typeof o === "object") { const r = {}; for (const k of Object.keys(o).sort()) r[k] = canon(o[k]); return r; } return o; }
+async function receiptSha(rec) {
+  const r = {}; for (const k of Object.keys(rec)) if (k !== "receipt_sha" && k !== "label") r[k] = rec[k];
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(canon(r))));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+
+function finish() {
+  $("label").textContent = receipt.label; $("label").style.display = "block"; $("labelrow").style.display = "flex"; $("cpl").textContent = "Copy label";
+  const tb = document.querySelector("#cells tbody"); tb.innerHTML = "";
+  for (const s of receipt.cells) tb.insertAdjacentHTML("beforeend", `<tr><td>${s.id}</td><td>${s.depth ?? ""}</td><td>${s.median ?? "–"}</td><td>${s.iqr ? s.iqr.join("–") : ""}</td><td>${s.n}/${s.of}</td><td class="flag">${[...s.flags, ...s.notes].join(" ")}</td></tr>`);
+  PlimsollCard.render(receipt, $("card"));
+  $("dlr").disabled = $("dlc").disabled = false;
+  status(receipt.void ? "VOID — " + receipt.void.join("; ") : "done · receipt " + receipt.receipt_sha.slice(0, 12), !!receipt.void);
+}
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+$("go").onclick = run;
+// what this machine's last run here took (kept in this browser only), in place of the reference figure
+function showEst() { let s = 0; try { s = +localStorage.getItem("plimsoll-last-s") || 0; } catch (e) {}
+  if (s > 0) $("est").textContent = `Your last run here took ${Math.floor(s / 60)} min ${s % 60} s. A live estimate appears once the first round is done.`; }
+showEst();
+$("cpl").onclick = async () => { const t = receipt.label; let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {   // no clipboard permission: select the text so Ctrl+C works
+    const r = document.createRange(); r.selectNodeContents($("label")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+  $("cpl").textContent = ok ? "Copied" : "Selected — press Ctrl+C"; };
+loadForm();
+for (const e of document.querySelectorAll("input[name=preset]")) e.onchange = refreshSettings;
+$("think").onchange = refreshSettings; $("extra").oninput = refreshSettings;
+$("anim").onchange = () => { if (!running) V.on = $("anim").checked; };
+refreshSettings(); V.reset(); V.on = $("anim").checked;
+$("dlr").onclick = () => download(`plimsoll-${receipt.receipt_sha.slice(0, 12)}.json`, new Blob([JSON.stringify(receipt, null, 1)], { type: "application/json" }));
+$("dlc").onclick = async () => {   // the card is HTML+SVG: serialise it into an SVG foreignObject and rasterise at 2x
+  const node = $("card").firstElementChild, css = document.getElementById("pl-card-css").textContent;
+  const xml = new XMLSerializer().serializeToString(node);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><foreignObject width="1080" height="1350"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${xml}</div></foreignObject></svg>`;
+  const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); await img.decode();
+  const cv = document.createElement("canvas"); cv.width = 2160; cv.height = 2700; const g = cv.getContext("2d"); g.scale(2, 2); g.drawImage(img, 0, 0);
+  cv.toBlob(b => download(`plimsoll-card-${receipt.receipt_sha.slice(0, 12)}.png`, b), "image/png");
+};
+window.__plimsoll = { get receipt() { return receipt; } };
+</script>
+</body>
+</html>

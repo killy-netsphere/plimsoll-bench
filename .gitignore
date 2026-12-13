@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+/plimsoll-*.json
+/plimsoll-*-card.html
+/plimsoll-*-card.png
+.plimsoll-browser/

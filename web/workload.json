@@ -1,0 +1,251 @@
+{
+ "plimsoll": "0.1",
+ "workload_sha": "5bccbfa7d59e8ddc",
+ "gen_version": "gen-2",
+ "vocab": [
+  "ledger",
+  "lantern",
+  "harbor",
+  "quartz",
+  "orbit",
+  "meadow",
+  "cipher",
+  "anvil",
+  "willow",
+  "ember",
+  "canyon",
+  "falcon",
+  "velvet",
+  "prism",
+  "tundra",
+  "galleon",
+  "thistle",
+  "mosaic",
+  "beacon",
+  "ridge",
+  "saffron",
+  "glacier",
+  "compass",
+  "kestrel",
+  "marble",
+  "harvest",
+  "cobalt",
+  "juniper",
+  "atlas",
+  "tide",
+  "furnace",
+  "lattice"
+ ],
+ "topics": [
+  "tidal power",
+  "the printing press",
+  "coral reefs",
+  "railway signalling",
+  "bread fermentation",
+  "volcanic islands",
+  "medieval guilds",
+  "radio astronomy",
+  "glass blowing",
+  "honeybee colonies",
+  "suspension bridges",
+  "the silk road",
+  "desert irrigation",
+  "clock escapements",
+  "monsoon seasons",
+  "paper making",
+  "lighthouse optics",
+  "glacier retreat",
+  "chess openings",
+  "wind turbines",
+  "cave paintings",
+  "postal systems",
+  "salt production",
+  "submarine cables",
+  "orchard grafting",
+  "typewriters",
+  "the water cycle",
+  "canal locks",
+  "bird migration",
+  "steam locomotives",
+  "cartography",
+  "beekeeping tools",
+  "solar sails",
+  "rice terraces",
+  "telegraph codes",
+  "bookbinding",
+  "tea cultivation",
+  "the abacus",
+  "sundials",
+  "river deltas",
+  "pottery kilns",
+  "satellite orbits",
+  "dairy farming",
+  "wool spinning",
+  "earthquake detection",
+  "airship design",
+  "lens grinding",
+  "seed banks",
+  "jazz improvisation",
+  "dam construction",
+  "fishing nets",
+  "comet tails",
+  "library catalogues",
+  "ice cores",
+  "bicycle gears",
+  "perfume distillation",
+  "lunar tides",
+  "weather balloons",
+  "stained glass",
+  "mountain passes",
+  "harbor cranes",
+  "spice trade",
+  "garden mazes",
+  "ship navigation"
+ ],
+ "langs": [
+  "French",
+  "Spanish",
+  "German",
+  "Japanese",
+  "Korean",
+  "Portuguese",
+  "Italian",
+  "Chinese"
+ ],
+ "aspects": [
+  "its history",
+  "how it works",
+  "its economics",
+  "the people involved",
+  "common failures",
+  "future directions",
+  "environmental effects",
+  "safety",
+  "how it is measured",
+  "regional differences",
+  "the tools used",
+  "a day in the life",
+  "the biggest misconceptions",
+  "the key numbers",
+  "teaching it to beginners",
+  "what changed in the last century"
+ ],
+ "templates": {
+  "prose": "Write a long, detailed essay about {topic}, focusing on {aspect}. Somewhere in it, mention the number {num} and the words '{w1}' and '{w2}'.",
+  "code": "Write a complete, well-commented Python module that simulates {topic}, focusing on {aspect}, with classes, functions and unit tests. Use the constant {num} and name one variable {w1}_{w2}.",
+  "json": "Produce a JSON array of 40 detailed records about {topic}, focusing on {aspect}; each record has id, name, year, location, description and tags. Include the number {num} and the tags '{w1}' and '{w2}' somewhere.",
+  "multilingual": "Write a long, detailed explanation of {topic}, focusing on {aspect}, in {lang}. Mention the number {num} and the words '{w1}' and '{w2}' (keep those two words in English)."
+ },
+ "facts": [
+  [
+   "What is the capital of Japan?",
+   "tokyo"
+  ],
+  [
+   "What is the capital of France?",
+   "paris"
+  ],
+  [
+   "What is the capital of Italy?",
+   "rome"
+  ],
+  [
+   "What is the capital of Egypt?",
+   "cairo"
+  ],
+  [
+   "What is the capital of Canada?",
+   "ottawa"
+  ],
+  [
+   "What is the capital of Australia?",
+   "canberra"
+  ],
+  [
+   "What is the capital of Kenya?",
+   "nairobi"
+  ],
+  [
+   "What is the capital of Norway?",
+   "oslo"
+  ],
+  [
+   "What is the chemical symbol for gold?",
+   "au"
+  ],
+  [
+   "What is the chemical symbol for silver?",
+   "ag"
+  ],
+  [
+   "What is the chemical symbol for iron?",
+   "fe"
+  ],
+  [
+   "What is the chemical symbol for sodium?",
+   "na"
+  ],
+  [
+   "Which planet is the largest in our solar system?",
+   "jupiter"
+  ],
+  [
+   "Which planet is called the red planet?",
+   "mars"
+  ],
+  [
+   "How many days are in a leap year? Answer as digits.",
+   "366"
+  ],
+  [
+   "How many legs does a spider have? Answer as digits.",
+   "8"
+  ],
+  [
+   "How many hours are in a day? Answer as digits.",
+   "24"
+  ],
+  [
+   "At what temperature in Celsius does water boil at sea level? Answer as digits.",
+   "100"
+  ],
+  [
+   "What is the smallest prime number? Answer as digits.",
+   "2"
+  ],
+  [
+   "How many sides does a hexagon have? Answer as digits.",
+   "6"
+  ],
+  [
+   "Who wrote Hamlet? Answer with the surname.",
+   "shakespeare"
+  ],
+  [
+   "What language is mainly spoken in Brazil?",
+   "portuguese"
+  ],
+  [
+   "On which continent is Kenya?",
+   "africa"
+  ],
+  [
+   "What is the largest ocean on Earth?",
+   "pacific"
+  ]
+ ],
+ "prefill_grid": [
+  1024,
+  4096,
+  16384,
+  32768,
+  65536,
+  131072
+ ],
+ "decode_grid": [
+  0,
+  16384,
+  32768,
+  65536
+ ]
+}
