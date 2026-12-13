@@ -361,6 +361,20 @@ def server_gpus(pid):
                  if len(v) >= 2 and v[1].strip() in uu)
     return idx or None
 
+def rel_to_server(path, pid, argv):
+    """A relative weights path as the SERVER meant it: against the server's working folder (Linux: /proc/PID/cwd), else
+    against the folder its executable is in. Returned only if a file or folder is really there."""
+    import shlex
+    cands = []
+    try: cands.append(os.readlink(f"/proc/{pid}/cwd"))
+    except Exception: pass
+    try: cands.append(os.path.dirname(shlex.split(argv or "", posix=os.name != "nt")[0].strip('"')))
+    except Exception: pass
+    for c in cands:
+        full = os.path.normpath(os.path.join(c, path))
+        if c and os.path.exists(full): return full
+    return None
+
 def docker_mounts(pid):
     """Mount table of the container the process runs in ([] if it is not in one)."""
     if not pid or not shutil.which("docker") or not os.path.isdir("/proc"): return []
@@ -1002,6 +1016,7 @@ class Run:
                     cand = mm.group(1).strip('"'); exe = argv.split()[0].strip('"')
                     mp = cand if os.path.isabs(cand) else os.path.normpath(os.path.join(os.path.dirname(exe), cand))
             mp_in = None
+            if mp and not os.path.isabs(mp): mp = rel_to_server(mp, pid, argv) or mp
             if mp and not os.path.exists(mp):                                 # a path inside a container: follow its mount table
                 hp = docker_host_path(pid, mp) or hf_cache_path(mp, argv, pid)
                 if hp and os.path.exists(hp): mp_in, mp = mp, hp
