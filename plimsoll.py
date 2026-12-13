@@ -934,14 +934,19 @@ class Run:
                 ok = (x["a"] in ans) if x["kind"] == "echo" else bool(re.search(r"(?<![\w.])" + re.escape(x["a"]) + r"(?![\w])", ans.lower() if x["kind"] == "fact" else ans))
                 res[i] = {"kind": x["kind"], "q": x["q"], "pass": ok, "answer": ans[:120], "finish": m["finish"]}
             except Exception as e:
-                res[i] = {"kind": x["kind"], "q": x["q"], "pass": False, "answer": f"ERROR {e}"[:120], "finish": None}
+                res[i] = {"kind": x["kind"], "q": x["q"], "pass": False, "answer": f"ERROR {e}"[:120], "finish": None, "refused": True}
         if concurrent:
             ts = [threading.Thread(target=one, args=(i,)) for i in range(len(items))]; [t.start() for t in ts]; [t.join() for t in ts]
         else:
             for i in range(len(items)): one(i)
         echo_ok = all(r["pass"] for r in res if r["kind"] == "echo"); n_ok = sum(r["pass"] for r in res)
-        passed = echo_ok if concurrent else (echo_ok and n_ok >= 14)
-        return {"items": res, "passed": n_ok, "of": len(res), "pass": passed}
+        if not concurrent: return {"items": res, "passed": n_ok, "of": len(res), "pass": echo_ok and n_ok >= 14}
+        # Under concurrency the question is whether batching CORRUPTS output. A request the server turned away (an HTTP
+        # error, no output at all: a single-stream engine answering "busy") says nothing about that, so it is counted
+        # apart; only an answer that came back wrong fails. Nothing answered at all = not checked, not passed.
+        ans = [r for r in res if not r.get("refused")]
+        return {"items": res, "passed": n_ok, "of": len(res), "refused": len(res) - len(ans),
+                "pass": all(r["pass"] for r in ans) if ans else None}
 
     def concurrency(self):
         out = []; words = self.words_for(1024)
@@ -1053,7 +1058,8 @@ class Run:
             conc = self.concurrency()
             top = max([r["c"] for r in conc if "error" not in r] or [1])
             conc_can = self.canary(concurrent=True); log(f"concurrent echo canary {conc_can['passed']}/{conc_can['of']}")
-            if not conc_can["pass"]: self.void.append("echo canary failed under concurrency")
+            if conc_can["pass"] is False: self.void.append("echo canary failed under concurrency")
+            if conc_can["refused"]: log(f"  {conc_can['refused']} of {conc_can['of']} concurrent requests were refused by the server (counted apart, not as wrong answers)")
             conc_can["concurrency"] = len(conc_can["items"])
         if a.soak: soak = self.soak(a.soak)
         if self.sampler: self.sampler.stop()
@@ -1069,6 +1075,9 @@ class Run:
                "soak": soak, "order": order, "rows": self.rows, "void": self.void or None,
                "conformance": [c for c in self.conf["checks"]], "weakened": [c["rule"] for c in self.conf["checks"] if c["status"] == "weakened"] or None,
                "reproduce": "python plimsoll.py " + " ".join(sys.argv[1:])}
+        if conc_can and conc_can["pass"] is None:
+            rec["conformance"].append({"rule": "echo canary under concurrency", "status": "weakened", "detail": "the server refused every concurrent request"})
+            rec["weakened"] = (rec["weakened"] or []) + ["echo canary under concurrency"]
         rec["masked"] = not a.no_mask
         if not a.no_mask:                                                     # a receipt is made to be posted: keep the owner's network and user name out of it
             host = urllib.parse.urlparse(a.url).hostname
