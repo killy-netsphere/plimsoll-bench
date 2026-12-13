@@ -41,6 +41,9 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
   before the run. Speculative decoding speed depends on the text being generated; a decode number without its
   class is incomplete.
 - **The canary is drawn the same way**: 8 random echo strings, 4 random arithmetic items, 4 facts from a pool of 24.
+  The echo strings are built from ordinary words, numbers and made-up words, never from something that looks like a
+  password or a key: a model that refuses to repeat a "secret" would void a healthy server (seen once, on generators
+  version gen-2; fixed in gen-3).
 - The pool and generators are hashed into the receipt (`workload_sha`, `gen_version`). A changed pool is a new spec
   version.
 
@@ -91,7 +94,9 @@ A speed number from a body producing wrong tokens is not a speed number.
 2. **Degeneration check on every decode output**: `zlib` compression ratio of the generated text (content +
    reasoning). Ratio < 0.15 on ≥ 400 characters = a loop or garbage → rep flagged `degenerate`.
 3. Full tier: the 8 echo items are also sent **all at once**, after the concurrency curve (some engines corrupt only
-   under batching).
+   under batching). A request the server turns away with an HTTP error (a single-stream engine answering
+   "busy") is counted apart as *refused*: only an answer that comes back wrong fails. If every concurrent request is
+   refused, the check is listed as weakened, not passed.
 
 Canary fail or any degenerate rep → the receipt is `VOID`.
 
@@ -126,7 +131,8 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
   an upper bound on speed. Where the server's own command line says it converts the weights while loading
   (`--quantization fp8`: one byte a weight; `--dtype bfloat16`: two), float tensors are counted at the loaded size
   and the receipt keeps both figures (`active_bytes`, `active_bytes_on_disk`, `loaded_as`); the count is only ever
-  lowered this way, never raised. Bandwidth is the maker's stated figure for each GPU read from the machine (summed across GPUs),
+  lowered this way, never raised. Bandwidth is the maker's stated figure for each GPU read from the machine (summed across GPUs: the right
+  bound when the cards work in parallel, a loose one when layers are split across cards and only one works at a time),
   matched on the exact name the driver reports (a substring match would put a 4070 Ti SUPER on the 4070 Ti's figure), or
   `--bandwidth-gbs`. NVIDIA: the figure on nvidia.com, by the `nvidia-smi` name. AMD: the "Memory Bandwidth" or "Peak
   Memory Bandwidth" field of the card's page on amd.com (never "Effective Memory Bandwidth", which is a cache figure),

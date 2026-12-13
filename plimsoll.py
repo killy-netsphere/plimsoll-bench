@@ -47,7 +47,7 @@ FACTS = [("What is the capital of Japan?", "tokyo"), ("What is the capital of Fr
          ("What is the smallest prime number? Answer as digits.", "2"), ("How many sides does a hexagon have? Answer as digits.", "6"),
          ("Who wrote Hamlet? Answer with the surname.", "shakespeare"), ("What language is mainly spoken in Brazil?", "portuguese"),
          ("On which continent is Kenya?", "africa"), ("What is the largest ocean on Earth?", "pacific")]
-GEN_VERSION = "gen-2"   # bump when the generators below change; it is part of the workload sha
+GEN_VERSION = "gen-3"   # bump when the generators below change; it is part of the workload sha
 
 def gen_prompt(cls, r):
     t, a = r.randrange(len(TOPICS)), r.randrange(len(ASPECTS)); num = r.randint(1000, 9999)
@@ -60,7 +60,9 @@ def gen_canary(r):
     W = [w.upper() for w in VOCAB]; items = []
     fmts = [lambda: f"{r.choice(W)}-{r.randint(1000, 9999)}-{r.choice(VOCAB)}-{r.choice(W)}",
             lambda: f"{r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)}",
-            lambda: "".join(r.choice("abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789#!") for _ in range(11)),
+            # gen-3: made-up words, not an 11-character string of mixed case, digits and '#!': a model took that for a
+            # password and refused to repeat it ("I can't reproduce that token"), which voided a healthy server
+            lambda: " ".join("".join(r.choice("bdfgklmnprstvz") + r.choice("aeiou") for _ in range(3)) for _ in range(3)) + f" {r.randint(100, 999)}",
             lambda: f"{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()} {r.randint(100, 999)}"]
     for k in range(8):
         s_ = fmts[k % 4](); items.append({"kind": "echo", "q": f"Repeat exactly, with nothing else: {s_}", "a": s_})
@@ -1122,6 +1124,30 @@ def label(rec):
     if rec.get("receipt_sha"): parts.append("#" + rec["receipt_sha"][:6])
     return " · ".join(parts)
 
+def table(folder):
+    """A Markdown table of every receipt under a folder (the list in results/README.md is this command's output)."""
+    import glob
+    rows = []
+    for p in sorted(glob.glob(os.path.join(folder, "**", "*.json"), recursive=True)):
+        try: rec = json.load(open(p, encoding="utf-8")); rec["cells"]; rec["receipt_sha"]
+        except Exception: continue
+        hw = rec.get("hardware") or {}; g = hw.get("gpus") or []; wa = hw.get("weights_active") or {}
+        gpu = (f"{len(g)}× " if len(g) > 1 else "") + gpu_short(g[0].get("name", "")) if hw.get("source") == "read" and g else (rec.get("hardware_declared") or "not read")
+        dec = sorted([c for c in rec["cells"] if c["kind"] == "decode" and c.get("cls") == "prose" and c["median"]], key=lambda c: c["depth"])
+        pre = sorted([c for c in rec["cells"] if c["kind"] == "prefill" and c["median"]], key=lambda c: c["depth"])
+        tt = cell(rec, "ttft_short"); rl = rec.get("roofline") or {}
+        over = max([c["ratio"] for c in rl.get("cells") or []] or [0])
+        wt = (wa.get("precision") or "") + (", " + wa["loaded_as"] if wa.get("loaded_as") else "")
+        rows.append([gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), os.path.basename(str(rec["model"])) + (f" ({wt})" if wt else ""),
+                     rec.get("tier") + (" web" if rec.get("client") == "web" else ""),
+                     f"{dec[0]['median']:.0f}" if dec else "", f"{dec[-1]['median']:.0f} @{k(dec[-1]['depth'])}" if len(dec) > 1 else "",
+                     f"{k(pre[-1]['median'])} @{k(pre[-1]['depth'])}" if pre else "", f"{tt['median']:.0f} ms" if tt and tt["median"] else "",
+                     f"{over:.2f}×" if rl.get("checked") else "not checked", "VOID" if rec.get("void") else f"{rec['canary']['passed']}/{rec['canary']['of']}",
+                     f"[#{rec['receipt_sha'][:6]}]({os.path.relpath(p, folder).replace(os.sep, '/')})"])
+    head = ["GPU", "engine", "model (weights)", "tier", "decode tok/s @0", "decode, deepest", "prefill tok/s, deepest", "first token", "of memory ceiling", "canary", "receipt"]
+    print("| " + " | ".join(head) + " |"); print("|" + "---|" * len(head))
+    for r in sorted(rows, key=lambda r: (r[0], r[1], r[2], r[3])): print("| " + " | ".join(r) + " |")
+
 def canon(o):
     """Canonical form shared with the web runner: integral floats as ints (JS has one number type), keys sorted, UTF-8."""
     if isinstance(o, float): return int(o) if o.is_integer() else o
@@ -1226,11 +1252,13 @@ def main():
     r.add_argument("--out", default=None)
     v = sub.add_parser("verify"); v.add_argument("receipt")
     dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra")
+    tb = sub.add_parser("table"); tb.add_argument("folder")
     wk = sub.add_parser("workload"); wk.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "workload.json"))
     cd = sub.add_parser("card"); cd.add_argument("receipt"); cd.add_argument("--out"); cd.add_argument("--no-png", action="store_true"); cd.add_argument("--scale", type=int, default=2)
     a = ap.parse_args()
     if a.cmd == "verify": sys.exit(0 if verify(a.receipt) else 1)
     if a.cmd == "doctor": sys.exit(1 if doctor(a.url, parse_extra(a.extra), a.model)["blocked"] else 0)
+    if a.cmd == "table": return table(a.folder)
     if a.cmd == "workload": return export_workload(a.out)
     if a.cmd == "card": return card(a.receipt, a.out, not a.no_png, a.scale)
     rec = Run(a).go()

@@ -6,7 +6,7 @@ fixed pace.
 
     python tests/stand_in_engine.py 31080          # then: python plimsoll.py run --url http://127.0.0.1:31080 --no-hw
 """
-import http.server, json, os, random, re, sys, time, zlib
+import http.server, json, os, random, re, sys, threading, time, zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from plimsoll import FACTS
@@ -14,7 +14,8 @@ from plimsoll import FACTS
 WORDS = ("harbour lantern copper meadow signal orbit thread canyon velvet ember quartz willow anchor prism falcon "
          "marble tundra cobalt saffron ripple granite hollow summit drift kernel beacon fathom gossamer lattice").split()
 PREFILL_TOK_S, DECODE_S_PER_TOK, CTX = 400000, 0.002, 40000
-CHEAT = {"replay": False, "wrong": False, "cached": False}                   # the tests switch these on to prove each one is caught
+BUSY = threading.Lock()
+CHEAT = {"replay": False, "wrong": False, "cached": False, "busy": False}                   # the tests switch these on to prove each one is caught
 
 
 def answer(q, n):
@@ -45,6 +46,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if CHEAT["busy"] and not BUSY.acquire(blocking=False):                # a single-stream engine: a second request at once is turned away
+            self.send_response(503); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
+        try: self.reply(req)
+        finally:
+            if CHEAT["busy"]: BUSY.release()
+
+    def reply(self, req):
         q = req["messages"][-1]["content"]; n = req.get("max_tokens", 16); pt = int(len(q.split()) * 1.3) + 12
         toks = answer(q, n)
         self.send_response(200); self.cors(); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()

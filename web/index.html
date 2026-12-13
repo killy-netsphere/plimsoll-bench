@@ -85,7 +85,7 @@
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="../" aria-label="Plimsoll Bench home"><i aria-hidden="true"></i>Plimsoll Bench <span class="v" id="ver">v0.1 · quick tier</span></a>
-  <nav aria-label="Site"><a class="opt" href="../">About</a><a href="./" aria-current="page">Runner</a><a href="../SPEC.txt">Spec</a><a href="../plimsoll-bench-0.1.zip">Download</a></nav>
+  <nav aria-label="Site"><a class="opt" href="../">About</a><a href="./" aria-current="page">Runner</a><a href="../SPEC.txt">Spec</a><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></nav>
 </div></header>
 <main>
 <div class="app">
@@ -314,7 +314,16 @@ async function tryJSON(u) { try { const r = await fetch(u); return r.ok ? await 
 
 async function discover(url) {
   const models = await tryJSON(url + "/v1/models");
-  if (!models) throw new Error(`cannot reach ${url}/v1/models — is the server up, does it allow this page's origin (CORS), and did the browser ask to reach local devices? On an https page, a plain-http endpoint must be localhost or 127.0.0.1.`);
+  if (!models) {
+    // Chrome asks before a public page may reach a server on the same computer, and blocks the request if the answer is no
+    // (seen in Chrome 159: "Permission was denied for this request to access the loopback address space").
+    let perm = null;
+    for (const name of ["loopback-network", "local-network", "local-network-access"]) {
+      try { const st = (await navigator.permissions.query({ name })).state; if (st === "denied" || (st === "prompt" && !perm)) perm = st; } catch (e) {}
+    }
+    if (perm === "denied") throw new Error(`the browser is blocking this page from reaching servers on this computer. Open the site settings (the icon at the left of the address bar), allow access to apps on this device / the local network for this page, reload, and run again.`);
+    throw new Error(`cannot reach ${url}/v1/models — is the server up, does it allow this page's origin (CORS), and did the browser ask to let this page reach this device or the local network (answer Allow)? On an https page, a plain-http endpoint must be localhost or 127.0.0.1.`);
+  }
   const m0 = (models.data || [{}])[0], info = { url, model: m0.id, ctx_limit: m0.max_model_len ?? null };
   const props = await tryJSON(url + "/props");
   if (props && props.build_info) {
@@ -362,7 +371,7 @@ async function run() {
       return [q, `${cls}:t${t}:a${a}:${num}:${w1},${w2}` + (cls === "multilingual" ? `:${lang}` : "")]; };
     const genCanary = () => { const U = W.vocab.map(w => w.toUpperCase()), cap = w => w[0].toUpperCase() + w.slice(1), out = [];
       const fm = [() => `${pick(U)}-${ri(1000, 9999)}-${pick(W.vocab)}-${pick(U)}`, () => `${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)}`,
-        () => Array.from({ length: 11 }, () => pick([..."abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789#!"])).join(""),
+        () => Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => pick([..."bdfgklmnprstvz"]) + pick([..."aeiou"])).join("")).join(" ") + ` ${ri(100, 999)}`,   // gen-3: made-up words; a password-looking string was refused by a model
         () => `${cap(pick(W.vocab))}/${cap(pick(W.vocab))}/${cap(pick(W.vocab))} ${ri(100, 999)}`];
       for (let k = 0; k < 8; k++) { const e = fm[k % 4](); out.push({ kind: "echo", q: `Repeat exactly, with nothing else: ${e}`, a: e }); }
       let a = ri(12, 99), b = ri(12, 99); out.push({ kind: "arith", q: `What is ${a} multiplied by ${b}? Reply with the number only.`, a: String(a * b) });
