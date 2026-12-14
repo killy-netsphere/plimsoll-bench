@@ -1,0 +1,19 @@
+{
+ "order": 10,
+ "title": "Llama 3.1 8B Instruct, 2-bit (bartowski): no speed row",
+ "blurb": "The same model as the 4-bit table above, in bartowski's 2-bit file, 3.2 GB. Every run voided itself: it failed 2 to 4 of the 16 output checks in each run, where the 4-bit file fails none or one.",
+ "file": "Meta-Llama-3.1-8B-Instruct-Q2_K.gguf",
+ "bytes": 3179136416,
+ "sha256": "3f7f9265554ac91f1fb31c1b63b9cada4362533dfaa3f6e8dfc33c48d36909ce",
+ "source": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 only so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "",
+ "maker": "Meta"
+}

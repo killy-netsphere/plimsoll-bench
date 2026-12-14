@@ -18,5 +18,6 @@
  "footnote": "The DGX Spark shares its 128 GB between the CPU and the GPU. The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card. A PRO 6000 run with the CUDA 12.8 variant matched its CUDA 13.5 rows, so the two variants are treated as one build.",
  "names": {
   "spark": "DGX Spark (GB10)"
- }
+ },
+ "maker": "Qwen"
 }

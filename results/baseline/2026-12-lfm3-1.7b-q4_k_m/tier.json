@@ -1,0 +1,19 @@
+{
+ "order": 8,
+ "title": "LFM3 1.7B, 4-bit",
+ "blurb": "Liquid AI's own 4-bit file of its 1.7B model, 1.1 GB.",
+ "file": "LFM3-1.7B-Q4_K_M.gguf",
+ "bytes": 1099627808,
+ "sha256": "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4",
+ "source": "https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 and the H200 so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card. The 64K-deep decode cell is empty: at that depth the model ended most replies before the length the test needs, on both cards.",
+ "maker": "Liquid AI"
+}

@@ -1,0 +1,19 @@
+{
+ "order": 3,
+ "title": "Inkling 2 Mini, 4-bit (Unsloth)",
+ "blurb": "Unsloth's dynamic 4-bit file of Inkling 2 Mini. A mixture-of-experts model: 16.6 GB on disk, of which about 2.3 GB is read for each token. By bytes the file is 69% NVFP4, not Q4_K, whatever its name says.",
+ "file": "Inkling-2-Mini-UD-Q4_K_M.gguf",
+ "bytes": 16610544608,
+ "sha256": "78fcedcf93c5d1bfe83e225513b71392bb52259be0eaa5f8899c856a2e5834ae",
+ "source": "https://huggingface.co/unsloth/Inkling-2-Mini-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 and the H200 so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card.",
+ "maker": "Thinking Machines"
+}

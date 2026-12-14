@@ -1,0 +1,19 @@
+{
+ "order": 6,
+ "title": "Nanbeige 4.3 3B, 4-bit",
+ "blurb": "Nanbeige's own 4-bit file of its 3B model, 2.8 GB.",
+ "file": "Nanbeige4.3-3B-Q4_K_M.gguf",
+ "bytes": 2793675360,
+ "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8",
+ "source": "https://huggingface.co/Nanbeige/Nanbeige4.3-3B-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 and the H200 so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card.",
+ "maker": "Nanbeige"
+}

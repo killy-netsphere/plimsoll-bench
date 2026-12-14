@@ -1,0 +1,19 @@
+{
+ "order": 4,
+ "title": "MiniCPM5-15B-A2.5B, 4-bit",
+ "blurb": "OpenBMB's own 4-bit file. A mixture-of-experts model: 9.1 GB on disk, of which about 1.6 GB is read for each token.",
+ "file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
+ "bytes": 9115883936,
+ "sha256": "658e7b698a9ad0a7bd061b9a676a48c5c6acc0cf8bb98e327d6b3c8b306cf523",
+ "source": "https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 and the H200 so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card. This model sometimes declines the output check's repeat-this-string request as a suspected prompt injection; the check counts up to two such refusals as declined, not as corrupted output.",
+ "maker": "OpenBMB"
+}

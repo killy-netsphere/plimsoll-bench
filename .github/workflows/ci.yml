@@ -35,7 +35,7 @@ jobs:
           python-version: "3.12"
       - run: |
           shopt -s globstar nullglob
-          for f in results/**/*.json; do echo "== $f"; python plimsoll.py verify "$f"; done
+          for f in results/**/*.json; do case "$(basename "$f")" in tier.json|horizon.json|quants.json) continue;; esac; echo "== $f"; python plimsoll.py verify "$f"; done   # recipes and summaries are not receipts
       - run: node --check card/card.js && node --check web/worker.js
       - name: web/workload.json matches the code
         run: python plimsoll.py workload --out /tmp/w.json && diff <(python -c "import json;print(json.dumps(json.load(open('web/workload.json')),sort_keys=True))") <(python -c "import json;print(json.dumps(json.load(open('/tmp/w.json')),sort_keys=True))")

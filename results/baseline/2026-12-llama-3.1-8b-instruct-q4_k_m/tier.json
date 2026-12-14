@@ -1,0 +1,19 @@
+{
+ "order": 7,
+ "title": "Llama 3.1 8B Instruct, 4-bit (bartowski)",
+ "blurb": "The long-standing reference small model, in bartowski's 4-bit file, 4.9 GB. It is here as a yardstick for how far small models have moved.",
+ "file": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+ "bytes": 4920739232,
+ "sha256": "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+ "source": "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+ "build_note": "CUDA 13.5 for Linux x64; CUDA 12.8 for the H200",
+ "build_url": "https://github.com/ggml-org/llama.cpp/releases/tag/b12977",
+ "flags": "-ngl 99 -fa on -c 81920 -np 1 --jinja --reasoning off --fit off",
+ "dates": "13 December 2026",
+ "fits": "Measured on the RTX PRO 6000 and the H200 so far; other cards to follow.",
+ "notes": {
+  "h200": "Linux · CUDA 12.8 variant of the build"
+ },
+ "footnote": "The H200 row used the CUDA 12.8 variant of the same build: the CUDA 13.5 binaries do not start on that card.",
+ "maker": "Meta"
+}

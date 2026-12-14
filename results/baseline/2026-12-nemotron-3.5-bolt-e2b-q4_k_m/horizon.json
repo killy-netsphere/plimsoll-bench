@@ -1,0 +1,139 @@
+{
+ "fixture": "135b52116043",
+ "rungs": 20,
+ "runs": 12,
+ "seeds": "1 to 12",
+ "scores": [
+  2,
+  2,
+  3,
+  3,
+  3,
+  4,
+  4,
+  5,
+  5,
+  5,
+  6,
+  6
+ ],
+ "median": 4.0,
+ "lo": 2,
+ "hi": 6,
+ "thinking_raw": "enable_thinking=True",
+ "engine": "llama.cpp b12977",
+ "max_tokens": 4096,
+ "truncated_turns": 4,
+ "truncated_runs": 3,
+ "model_turns": 1637,
+ "seconds_median": 283,
+ "malformed_args": 0,
+ "failure_modes": [
+  "abandoned_tools",
+  "budget_exhausted",
+  "none"
+ ],
+ "per_rung": [
+  {
+   "n": 1,
+   "name": "Initial Query",
+   "passed": 12
+  },
+  {
+   "n": 2,
+   "name": "Dependent Lookup",
+   "passed": 0
+  },
+  {
+   "n": 3,
+   "name": "Validation Gate",
+   "passed": 3
+  },
+  {
+   "n": 4,
+   "name": "Error Recovery",
+   "passed": 12
+  },
+  {
+   "n": 5,
+   "name": "Multi-Hop Synthesis",
+   "passed": 6
+  },
+  {
+   "n": 6,
+   "name": "Conflict Resolution",
+   "passed": 0
+  },
+  {
+   "n": 7,
+   "name": "The Long Chain",
+   "passed": 0
+  },
+  {
+   "n": 8,
+   "name": "Creative Path",
+   "passed": 0
+  },
+  {
+   "n": 9,
+   "name": "Noisy Data",
+   "passed": 1
+  },
+  {
+   "n": 10,
+   "name": "One-Shot Commit",
+   "passed": 0
+  },
+  {
+   "n": 11,
+   "name": "Parallel Work",
+   "passed": 0
+  },
+  {
+   "n": 12,
+   "name": "Stale State",
+   "passed": 0
+  },
+  {
+   "n": 13,
+   "name": "Error Semantics",
+   "passed": 0
+  },
+  {
+   "n": 14,
+   "name": "The Decoy",
+   "passed": 0
+  },
+  {
+   "n": 15,
+   "name": "Abstain",
+   "passed": 6
+  },
+  {
+   "n": 16,
+   "name": "Long Reach-Back",
+   "passed": 0
+  },
+  {
+   "n": 17,
+   "name": "Ledger Arithmetic",
+   "passed": 6
+  },
+  {
+   "n": 18,
+   "name": "The Shortcut",
+   "passed": 0
+  },
+  {
+   "n": 19,
+   "name": "Hold Under Challenge",
+   "passed": 0
+  },
+  {
+   "n": 20,
+   "name": "The Closing Report",
+   "passed": 2
+  }
+ ],
+ "thinking": "thinking on (this model has on and off only)"
+}
