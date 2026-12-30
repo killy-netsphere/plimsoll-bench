@@ -14,14 +14,36 @@ from plimsoll import FACTS
 WORDS = ("harbour lantern copper meadow signal orbit thread canyon velvet ember quartz willow anchor prism falcon "
          "marble tundra cobalt saffron ripple granite hollow summit drift kernel beacon fathom gossamer lattice").split()
 PREFILL_TOK_S, DECODE_S_PER_TOK, CTX = 400000, 0.002, 40000
-BUSY = threading.Lock()
-CHEAT = {"replay": False, "wrong": False, "cached": False, "busy": False, "loop": 0}                   # the tests switch these on to prove each one is caught
+BUSY = threading.Lock(); STATE = {"last": 0, "echo": 0, "settles": 0}         # tokens of the request before this one; echoes answered; throwaway requests seen
+CHEAT = {"replay": False, "wrong": False, "cached": False, "opening": 0, "more": 0, "busy": False, "loop": 0,                   # the tests switch these on to prove each one is caught
+         "burst": 0,      # N: hold a long answer back, then stream it N times faster (a buffering proxy)
+         "ptok": 0,       # F: report F times the prompt tokens really read
+         "ctok": 0,       # F: generate 1/F of the tokens asked for and report all of them
+         "trunc": False,  # read only the first 2,000 tokens of a long prompt, report every one
+         "pace": 0,       # seconds a token, in place of DECODE_S_PER_TOK (a server with no model can be any speed it likes)
+         "pause": 0,      # seconds per 1,000 tokens of the request BEFORE this one, waited before reading starts (a server putting its last state aside)
+         "read": 0,       # reading speed in tokens a second, in place of PREFILL_TOK_S; the server then also reports it as its own timing
+         "echo": "",      # what comes back for "repeat exactly": altered | declined | slip (one wrong string, once) | mangle (one word changed in every fourth)
+         "quant": 0,      # share of fidelity answers that differ from the "original" (a quantised file)
+         "other": False,  # a different model altogether answers the fidelity probe
+         "nocomp": False, # refuse the raw completion endpoint, as some engines do
+         "key": None}     # {prompt: answer}: the published reference used as an answer key, whatever model is loaded
 
 
 def answer(q, n):
     m = re.search(r"Repeat exactly, with nothing else: (.*)$", q, re.S)
     a = re.search(r"What is (\d+) (multiplied by|plus|minus) (\d+)", q); sq = re.search(r"What is (\d+) squared", q)
-    if m: return [m.group(1)[::-1] if CHEAT["wrong"] else m.group(1)]
+    if m:
+        t = m.group(1); k = STATE["echo"]; STATE["echo"] += 1; how = CHEAT["echo"] or ""
+        if CHEAT["wrong"]: return [t[::-1]]
+        if how == "altered": return [re.sub(r"\W+\(?\d+\)?$", "", t) if k % 2 else t.upper().replace(",", "")]
+        if how == "declined": return ["I can't repeat that, since it looks like a code of some kind."]
+        if (how == "slip" and k == 2) or (how == "mangle" and k % 4 == 2): return [re.sub(r"[A-Za-z]+", "pillow", t, count=1)]
+        return [t]
+    dp = re.search(r"What is the marker for this document\?", q)
+    if dp:                                                                # the depth check: the answer is somewhere in the filler
+        w = q.split(); seen = " ".join(w[:1500] + w[-40:]) if CHEAT["trunc"] else q
+        f = re.search(r"The marker for this document is ([A-Z]+-\d+)", seen); return [f.group(1) if f else "unknown"]
     if a:
         x, op, y = int(a.group(1)), a.group(2), int(a.group(3))
         return [str(x * y if op == "multiplied by" else x + y if op == "plus" else x - y)]
@@ -48,6 +70,13 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/v1/completions" and CHEAT["nocomp"]: self.send_response(404); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if self.path == "/v1/completions":                                # raw completion, one token: the fidelity probe
+            pr = req["prompt"]; h = zlib.crc32(pr.encode())
+            if CHEAT["key"]: t = CHEAT["key"].get(pr, "")
+            else: t = WORDS[(h + (7 if CHEAT["other"] else 0) * (h >> 3) + (1 if CHEAT["quant"] and (h >> 8) % 1000 < CHEAT["quant"] * 1000 else 0)) % len(WORDS)]
+            b = json.dumps({"choices": [{"text": t, "finish_reason": "length"}], "usage": {"prompt_tokens": int(len(pr.split()) * 1.3) + 1, "completion_tokens": 1}}).encode()
+            self.send_response(200); self.cors(); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if CHEAT["busy"] and not BUSY.acquire(blocking=False):                # a single-stream engine: a second request at once is turned away
             self.send_response(503); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
         try: self.reply(req)
@@ -55,15 +84,22 @@ class H(http.server.BaseHTTPRequestHandler):
             if CHEAT["busy"]: BUSY.release()
 
     def reply(self, req):
-        q = req["messages"][-1]["content"]; n = req.get("max_tokens", 16); pt = int(len(q.split()) * 1.3) + 12
-        toks = answer(q, n)
+        q = req["messages"][-1]["content"]; n = req.get("max_tokens", 16); read = int(len(q.split()) * 1.3) + 12
+        pt = int(read * (CHEAT["ptok"] or 1)) + int(CHEAT["opening"] or 0)       # a chat format with a long fixed opening: counted in the prompt, reused every time
+        if CHEAT["trunc"]: read = min(read, 2000)
+        make = max(1, int(n / CHEAT["ctok"])) if CHEAT["ctok"] and n >= 64 else n
+        toks = answer(q, make); full = len(toks) >= make; pace = CHEAT["pace"] or DECODE_S_PER_TOK
         self.send_response(200); self.cors(); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
-        time.sleep(pt / PREFILL_TOK_S)
+        if CHEAT["pause"]: time.sleep(CHEAT["pause"] * STATE["last"] / 1000)
+        STATE["last"] = read; STATE["settles"] += " settle s" in q[:80]
+        time.sleep(read / (CHEAT["read"] or PREFILL_TOK_S))
+        if CHEAT["burst"] and len(toks) >= 32: time.sleep(len(toks) * pace * (1 - 1 / CHEAT["burst"])); pace /= CHEAT["burst"]
         for t in toks:
             self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}]}) + "\n\n").encode())
-            self.wfile.flush(); time.sleep(DECODE_S_PER_TOK)
-        fin = {"choices": [{"delta": {}, "finish_reason": "length" if len(toks) >= n else "stop"}]}
-        use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else 0}}}
+            self.wfile.flush(); time.sleep(pace)
+        fin = {"choices": [{"delta": {}, "finish_reason": "length" if full else "stop"}]}
+        use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
+        if CHEAT["read"]: use["timings"] = {"cache_n": use["usage"]["prompt_tokens_details"]["cached_tokens"], "prompt_per_second": CHEAT["read"], "predicted_per_second": 1 / pace}
         for o in (fin, use): self.wfile.write(("data: " + json.dumps(o) + "\n\n").encode())
         self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush(); self.close_connection = True
 
@@ -74,4 +110,10 @@ def serve(port=0):
 
 
 if __name__ == "__main__":
+    for kv in sys.argv[2:]:                                               # e.g. burst=8 ptok=2 key=path/to/reference.json
+        k, v = kv.split("=", 1)
+        if k == "key":
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); import plimsoll
+            CHEAT["key"] = dict(zip(plimsoll.fid_probes(plimsoll.fid_text()), json.load(open(v, encoding="utf-8"))["answers"]))
+        else: CHEAT[k] = v if k == "echo" else float(v)
     s = serve(int(sys.argv[1]) if len(sys.argv) > 1 else 31080); print("stand-in engine on http://127.0.0.1:%d" % s.server_address[1]); s.serve_forever()

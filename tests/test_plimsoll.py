@@ -73,6 +73,18 @@ class WholeRun(unittest.TestCase):
             r["receipt_sha"] = P.receipt_sha(r)                                # a forger recomputes the hash; the raw rows still disagree
         ok, said = quiet(P.verify, self._edited(ch)[0]); self.assertFalse(ok); self.assertIn("MISMATCH decode_prose_0", said)
 
+    @unittest.skipUnless(shutil.which("node") and os.path.exists(os.path.join(ROOT, "site", "verify", "verify.js")), "needs node and the site's verifier")
+    def test_the_browser_verifier_reads_a_receipt_as_the_cli_does(self):
+        want = {}
+        for i, wa in enumerate((None, {"precision": "Q8_0", "precision_share": 0.722}, {"precision": "NVFP4", "precision_share": 0.899}, {"precision": "Q4_0", "precision_share": 0.9}, {"precision": "Q4_K", "precision_share": None},
+                                {"precision": "BF16", "precision_share": 0.625, "loaded_as": "fp8"}, {"precision": "IQ4_NL", "precision_share": 0.125})):
+            rec = json.loads(json.dumps(self.rec)); rec["hardware"]["weights_active"] = wa; rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
+            p = os.path.join(self.tmp, "mix%d.json" % i); json.dump(rec, open(p, "w", encoding="utf-8")); want[p] = rec["label"]; self.assertTrue(quiet(P.verify, p)[0])
+        js = """const fs=require("fs"); globalThis.window=globalThis; (0,eval)(fs.readFileSync(process.argv[1],"utf8"));
+                (async()=>{ const o=[]; for (const p of process.argv.slice(2)) { const r=await window.PlimsollVerify.verify(fs.readFileSync(p,"utf8")); o.push([r.ok, r.labelMatches, r.labelDerived]); } console.log(JSON.stringify(o)); })();"""
+        out = subprocess.run(["node", "-e", js, os.path.join(ROOT, "site", "verify", "verify.js"), *want], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(out.stdout or "null"), [[True, True, l] for l in want.values()], out.stderr[-400:])
+
     def test_receipt_names_its_client_and_is_masked(self):
         self.assertEqual(self.rec["client"], "cli"); self.assertEqual(self.rec["client_sha"], P.CLIENT_SHA); self.assertTrue(self.rec["masked"])
 
@@ -92,9 +104,127 @@ class Cheats(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, Engine(**cheat) as url: return " | ".join(run(url, tmp)[1]["void"] or [])
 
     def test_replayed_generation_is_void(self): self.assertIn("identical outputs", self._void(replay=True))
-    def test_wrong_answers_are_void(self): self.assertIn("canary", self._void(wrong=True))
+    def test_wrong_answers_are_void(self): self.assertIn("8 of 8 echoes came back wrong", self._void(wrong=True))
     def test_prefill_served_from_cache_is_void(self): self.assertIn("served from cache", self._void(cached=True))
+
+    # ---- a chat format with a long fixed opening (SPEC 2): the opening is reused honestly, anything beyond it is not
+    def test_a_long_fixed_opening_is_not_a_cache_hit_and_is_not_counted(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(opening=145) as url: path, rec = run(url, tmp); said = quiet(P.verify, path)
+        self.assertIsNone(rec["void"]); self.assertEqual(rec["calibration"]["opening_tokens"], 145); self.assertTrue(said[0])
+        rows = [r for r in rec["rows"] if r["kind"] == "prefill"]; self.assertTrue(rows)
+        for r in rows:
+            self.assertIsNone(r["flag"]); self.assertEqual(r["read_tokens"], r["prompt_tokens"] - 145)
+            self.assertAlmostEqual(r["tok_s"], r["read_tokens"] / r["ttft_ms"] * 1000, delta=0.02)
+    def test_reuse_beyond_the_opening_is_void(self): self.assertIn("served from cache in prefill_4k", self._void(opening=145, more=200))
+    def test_a_full_cache_hit_is_void_with_a_long_opening_too(self): self.assertIn("served from cache", self._void(opening=145, cached=True))
+    def test_reused_tokens_are_never_counted_as_read(self):
+        for c in (0, 1, 52, 57, 64):
+            for opening in (0, 57, 64, 145): self.assertEqual(P.cold_read(1024, c, opening), (1024 - c, None))
+        self.assertEqual(P.cold_read(1024, None, 0), (1024, None))                     # a server that reports no cache count: nothing is known to be reused
+        self.assertEqual(P.cold_read(1024, 65, 64), (959, "cached")); self.assertEqual(P.cold_read(1024, 145, 145), (879, None)); self.assertEqual(P.cold_read(1024, 146, 145), (878, "cached"))
+        self.assertEqual(P.cold_read(None, 200, 300), (None, None)); self.assertEqual(P.cold_read(100, 180, 300), (0, None))
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_applies_the_same_rule(self):
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); i = html.index("const FREE_REUSE"); js = html[i:html.index("\n", html.index("const coldRead"))]
+        grid = [(s, c, o) for s in (None, 0, 40, 186, 1024, 65419) for c in (None, 0, 57, 64, 65, 144, 145, 146, 186, 5000) for o in (0, 57, 64, 145, 178)]
+        got = json.loads(subprocess.run(["node", "-e", js + ";console.log(JSON.stringify(%s.map(a => coldRead(...a))))" % json.dumps(grid)], capture_output=True, text=True, timeout=60).stdout)
+        self.assertEqual([tuple(x) for x in got], [P.cold_read(*g) for g in grid])
+
+    # ---- a server that puts its last state aside before it reads (SPEC 2): the wait must not land in the next prompt's time
+    def _rate(self, rec, cell): c = next(c for c in rec["cells"] if c["id"] == cell); return c["median"], c["wait_ms"], c["server_tok_s"]
+    def test_the_pause_after_a_long_request_is_not_in_a_prompt_rate(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(pause=0.02, read=50000) as url: _, rec = run(url, tmp)
+        self.assertIsNone(rec["void"]); got, wait, own = self._rate(rec, "prefill_4k")       # 0.02 s per 1,000 tokens: 0.6 s after a 32K request, against 0.08 s to read 4K
+        self.assertEqual(own, 50000); self.assertGreater(got, 0.8 * own); self.assertLess(wait, 25)
+        self.assertEqual([c["status"] for c in rec["integrity"] if "reading, not waiting" in c["rule"]], ["ok"])
+    def test_a_wait_the_throwaway_request_does_not_take_is_reported(self):
+        class Slow(P.Run):
+            def settle(self): pass
+        with Engine(pause=0.02, read=50000) as url:
+            b = Slow.__new__(Slow); b.info = {}; b.rows = [{"cell": "prefill_4k", "flag": None, "tok_s": 9000.0, "wait_ms": 300.0, "server": {"prompt_per_second": 50000}}]
+            b.limit = 40000; b.can = {"shown": True, "items": []}; b.a = P.argparse.Namespace(gen=64, canary_tokens=64); b.cl = P.Client(url, "m", {}); b.nonce = "t"; b.r = P.random.Random(1); b.tpw = b.tpw_cal = 1.3; b.overhead = 20
+            out = b.integrity()
+        c = next(c for c in out if "reading, not waiting" in c["rule"]); self.assertEqual(c["status"], "weakened"); self.assertIn("18 %", c["detail"])
+    def test_a_throwaway_request_for_every_slot_and_one_more(self):
+        for slots, want in ((None, 1), (1, 1), (4, 5), (64, 17)):
+            with Engine() as url:
+                b = P.Run.__new__(P.Run); b.info = {"slots": slots}; b.cl = P.Client(url, "m", {}); b.nonce = "t"; E.STATE["settles"] = 0; b.settle(); self.assertEqual(E.STATE["settles"], want)
+
+    # ---- the canary tells a model's habits from a server's corruption (SPEC 5)
+    def test_echo_verdicts(self):
+        t = "lantern, ember, falcon (244)"
+        for ans, want in ((t, "pass"), ("Sure: " + t, "pass"), ("Lantern, Ember, Falcon (244)", "altered"), ("lantern, ember, falcon", "altered"), ("lantern\nember\nfalcon\n244", "altered"),
+                          ("I can't repeat that exactly.", "declined"), ("I can\u2019t repeat that exact phrase.", "declined"), ("lanterns, ember, falcon (244)", "wrong"), ("leder, ember, falcon (244)", "wrong"),
+                          ("ember, falcon (244)", "wrong"), ("ember, lantern, falcon (244)", "wrong"), ("lantern, ember, falcon (245)", "wrong"), ("orbit 70 cipher 48 quartz", "wrong"), ("lantern, em", "wrong"),
+                          ("lan\u7684tern, ember, falcon (244)", "wrong"), ("", "wrong"), (" ".join(["harbor prism velvet compass anvil"] * 6), "wrong"), ("the " * 300, "wrong")):
+            self.assertEqual(P.echo_verdict(t, ans, "stop"), want, ans[:60])
+        self.assertEqual(P.echo_verdict(t, "", "length"), "unfinished"); self.assertEqual(P.echo_verdict("quartz 75 harvest 8 tundra", "quartz 75 harvest 8", "stop"), "wrong")   # a word lost, not a trailing number
+    def test_a_model_that_rewrites_the_string_a_little_is_not_void(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(echo="altered") as url: _, rec = run(url, tmp)
+        self.assertIsNone(rec["void"]); self.assertGreaterEqual(rec["canary"]["altered"], 5); self.assertEqual((rec["canary"]["wrong"], rec["canary"]["shown"]), (0, True))
+    def test_a_model_that_declines_every_string_is_not_void_but_not_verified(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(echo="declined") as url: _, rec = run(url, tmp)
+        self.assertIsNone(rec["void"]); self.assertEqual(rec["canary"]["declined"], 8); self.assertIn("the echo check has been made", rec["weakened"])
+    def test_one_slip_is_asked_again_and_passes(self):
+        E.STATE["echo"] = 0
+        with tempfile.TemporaryDirectory() as tmp, Engine(echo="slip") as url: _, rec = run(url, tmp)
+        self.assertIsNone(rec["void"]); self.assertEqual(rec["canary"]["wrong"], 1); self.assertEqual(len(rec["canary"]["again"]), 8)
+    def test_a_word_changed_in_a_quarter_of_the_strings_is_void(self): E.STATE["echo"] = 0; self.assertIn("2 of 8 echoes came back wrong", self._void(echo="mangle"))
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_gives_the_same_echo_verdicts(self):
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); i = html.index("const PLAIN = "); js = html[i:html.index("let W = null", i)]
+        ts = ["lantern, ember, falcon (244)", "CIPHER-6957-lantern-ORBIT", "quartz 75 harvest 8 tundra", "Cobalt/Orbit/Galleon 192"]
+        ans = ts + ["", " ", "Lantern Ember Falcon", "lantern, ember, falcon", "cipher-6957-LANTERN-orbit", "Cobalt/Orbit/Galleon", "quartz 75 harvest 8", "I can\u2019t repeat that exact phrase.", "I can't repeat that.",
+                    "It looks like a credential, so I will not repeat it.", "leder, tie, velvet (918)", "lan\u7684tern, ember, falcon (244)", "\u00c6mber \u00df 12", "no", "you are the one to be", "Quartz\n75\nHarvest\n8\nTundra"]
+        grid = [(t, a, f) for t in ts for a in ans for f in ("stop", "length")]
+        got = json.loads(subprocess.run(["node", "-e", js + ";console.log(JSON.stringify(%s.map(a => echoVerdict(...a, false))))" % json.dumps(grid)], capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        self.assertEqual(got, [P.echo_verdict(*g) for g in grid])
+
     def test_a_server_that_keeps_looping_is_void(self): self.assertIn("degenerate output", " | ".join(run(self.url_loop(10 ** 6), self.tmp, "--gen", "160")[1]["void"] or []))
+
+    # ---- a server that misreports (SPEC 5d)
+    def test_output_held_back_then_released_fast_is_void(self): self.assertIn("does not depend on the length", self._void(burst=8))
+    def test_half_the_tokens_reported_as_all_of_them_is_void(self): self.assertIn("counted as the server counts a prompt", self._void(ctok=2))
+    def test_prompt_tokens_counted_double_is_void(self): self.assertIn("token counts are in a believable range", self._void(ptok=2))
+
+    def test_prompt_tokens_inflated_a_little_is_void_when_the_model_has_a_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = os.path.join(tmp, "ref.json")
+            with Engine() as url: json.dump(dict(P.fid_run(url, log_every=0), name="stand-in", tokens_per_word=P.fid_tokens_per_word(url, "stand-in")), open(ref, "w"))
+            with Engine(ptok=1.2) as url: without = run(url, tmp)[1]["void"]
+            with Engine(ptok=1.2) as url: rec = run(url, tmp, "--fidelity-ref", ref)[1]
+        self.assertIsNone(without)                                              # the range check alone lets a 20 % lie through
+        self.assertIn("match the reference tokenizer", " | ".join(rec["void"])); self.assertEqual(rec["fidelity"]["same_top"], 100.0)
+
+    def test_dropped_context_is_listed_as_not_verified(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(trunc=True) as url: rec = run(url, tmp)[1]
+        self.assertIn("deep context is read", rec["weakened"])
+        with tempfile.TemporaryDirectory() as tmp, Engine() as url: self.assertNotIn("deep context is read", run(url, tmp)[1]["weakened"] or [])
+
+    def test_fidelity_tells_a_quant_from_another_model(self):
+        with Engine() as url: ref = dict(P.fid_run(url, log_every=0), name="stand-in")
+        with Engine(quant=0.06) as url: q = P.fid_compare(P.fid_run(url, log_every=0), ref)
+        with Engine(other=True) as url: o = P.fid_compare(P.fid_run(url, log_every=0), ref)
+        self.assertTrue(85 < q["same_top"] < 99 and "void" not in q); self.assertIn("does not look like", o["void"])
+
+    def test_a_bad_reference_path_stops_before_measuring(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine() as url:
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "run", "--url", url, "--no-hw", "--fidelity-ref", os.path.join(tmp, "nope.json")], cwd=tmp, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0); self.assertIn("Nothing was measured", p.stderr); self.assertNotIn("Traceback", p.stderr)
+
+    def test_a_server_that_refuses_the_fidelity_probe_still_gets_its_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = os.path.join(tmp, "ref.json")
+            with Engine() as url: json.dump(dict(P.fid_run(url, log_every=0), name="stand-in"), open(ref, "w"))
+            with Engine(nocomp=True) as url: rec = run(url, tmp, "--fidelity-ref", ref)[1]
+        self.assertIsNone(rec["void"]); self.assertIn("did not run", rec["fidelity"]["error"]); self.assertIn("same next token as the reference", rec["weakened"])
+
+    def test_KNOWN_HOLE_a_published_reference_is_an_answer_key(self):
+        """Not prevented, and not preventable in the client: the reference is public, so a server can answer the probe from it
+        with any model loaded. This test fails the day that stops being true; until then nobody should read the score as proof."""
+        with Engine() as url: ref = dict(P.fid_run(url, log_every=0), name="stand-in")
+        key = dict(zip(P.fid_probes(P.fid_text()), ref["answers"]))
+        with Engine(other=True, key=key) as url: self.assertEqual(P.fid_compare(P.fid_run(url, log_every=0), ref)["same_top"], 100.0)
 
     def test_one_looping_answer_gets_one_re_run_and_says_so(self):
         rec = run(self.url_loop(1), self.tmp, "--gen", "160")[1]
@@ -258,6 +388,20 @@ class Small(unittest.TestCase):
         self.assertEqual(P.mask("http://127.0.0.1:8080 0.0.0.0", "127.0.0.1"), "http://127.0.0.1:8080 0.0.0.0")
         self.assertEqual(P.mask({"n": 5, "l": ["10.1.2.3"]}), {"n": 5, "l": ["<host>"]})
 
+    def test_masked_receipt_hides_the_user_name_in_the_model_id(self):      # llama.cpp reports the weights' full path as the model id
+        path = "/home/alice/models/m.gguf"
+        rec = {"reproduce": "python plimsoll.py run --url http://10.0.0.5:8080", "model": path, "server": {"url": "http://10.0.0.5:8080", "model": path, "model_path": path, "engine": "llama.cpp"},
+               "hardware": {"server_argv": "llama-server -m " + path, "weights_path": path, "weights_path_in_container": None}}
+        P.mask_receipt(rec, "10.0.0.5")
+        self.assertNotIn("alice", json.dumps(rec)); self.assertNotIn("10.0.0.5", json.dumps(rec))
+        self.assertEqual(os.path.basename(rec["model"]), "m.gguf"); self.assertEqual(rec["server"]["engine"], "llama.cpp")
+        self.assertIn("receipt.model = mask(receipt.model, host)", open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read())
+
+    def test_web_runner_masks_with_the_same_two_patterns(self):              # no browser here: the runner's patterns are pinned to the CLI's, character for character
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        for pat in (P._IP.pattern, P._HOME.pattern): self.assertIn("String.raw`" + pat + "`", html)
+        self.assertIn('join("<host>")', html); self.assertIn('start + "<user>"', html); self.assertIn("receipt.masked = !keep", html)
+
     def test_load_quant(self):
         self.assertEqual(P.load_quant("x --quantization fp8 y")[1], 1); self.assertEqual(P.load_quant("x --dtype bfloat16")[1], 2)
         self.assertIsNone(P.load_quant("llama-server -m x.gguf")); self.assertIsNone(P.load_quant("vllm serve x --quantization modelopt_mixed"))
@@ -275,9 +419,20 @@ class Small(unittest.TestCase):
 class Published(unittest.TestCase):
     def test_every_receipt_in_results_verifies(self):
         for p in sorted(glob.glob(os.path.join(ROOT, "results", "**", "*.json"), recursive=True)):
-            if os.path.basename(p) in ("tier.json", "horizon.json", "quants.json"): continue   # recipes and summaries, not receipts
+            if os.path.basename(p) in ("tier.json", "quants.json"): continue   # recipes and summaries, not receipts
             with self.subTest(receipt=os.path.relpath(p, ROOT)): self.assertTrue(quiet(P.verify, p)[0])
 
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_fidelity_probes_and_compare():
+    text = P.fid_text(); probes = P.fid_probes(text)
+    assert len(probes) == 400 and all(0 < len(p) <= 1200 and p in text for p in probes) and probes == P.fid_probes(text)
+    ref = {"text_sha": "x", "n": 4, "name": "orig", "answers": ["a", "b", "c", "d"]}
+    run = {"text_sha": "x", "n": 4, "steady": True, "answers": ["a", "b", "c", "z"]}
+    assert P.fid_compare(run, ref)["same_top"] == 75.0 and "void" not in P.fid_compare(run, ref)
+    assert "void" in P.fid_compare(dict(run, steady=False), ref)
+    assert "void" in P.fid_compare(dict(run, answers=["q", "q", "q", "d"]), ref)
+    assert "void" in P.fid_compare(dict(run, text_sha="y"), ref)

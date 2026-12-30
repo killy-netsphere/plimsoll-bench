@@ -1,0 +1,539 @@
+# Plimsoll v0.1 — a decode/prefill speed standard for LLM serving
+
+Status: DRAFT, 2026-12-10, open for testing. Terms follow the IETF LLM-benchmarking drafts where they fit
+(draft-gaikwad-llm-benchmarking-terminology); this spec covers what those leave open for single-box serving.
+
+**Design rule: the tool enforces the standard.** A run that breaks a rule is not reported with a caveat; its
+receipt is stamped `VOID` with the reason, and the card says so.
+
+**What Plimsoll is.** A way to measure and a receipt format. It does not collect, host or rank results (§9), and it is
+not a quality benchmark: the canary (§5) only checks that the server produces right tokens while it is being timed.
+
+## 1. What is measured
+
+Every number is **client-side**: measured from the client against an OpenAI-compatible
+`/v1/chat/completions` streaming endpoint. That is what a user of the endpoint experiences. When the engine reports
+its own figures (llama.cpp `timings`), they ride beside the client number and are never substituted for it.
+
+| Term | Definition |
+|---|---|
+| **Depth** | Tokens in the context when the measurement is taken: the request's `usage.prompt_tokens` (chat template included), read back from the server. Never a nominal or word-count figure. |
+| **TTFT** | Request sent → first streamed delta carrying `content` **or** `reasoning_content`. |
+| **Prefill rate** | `prompt_tokens / TTFT`, on a cold (uncached) prompt. |
+| **Decode rate** | `(completion_tokens − 1) / (t_last_delta − t_first_delta)`. Decode phase only; TTFT is excluded. |
+| **Event gap** | Time between consecutive streamed deltas; reported as p50/p99 with `tokens_per_event` (speculative engines emit bursts). |
+| **Cached prefill** | TTFT of a request whose first P tokens repeat the previous request (a warm prefix) plus N new tokens. Reported as its own cell, never mixed with cold prefill. |
+| **Aggregate rate** | Concurrency c: total completion tokens / (first delta of any stream → last delta of any stream). |
+| **Per-user rate** | Concurrency c: median of the streams' decode rates. |
+
+## 2. Workload (frozen; hashed into every receipt)
+
+- **Context filler**: deterministic word salad from a fixed 32-word vocabulary, seeded per cell and rep. Content does
+  not move non-speculative prefill or decode; it is chosen so no prefix cache can serve it.
+- **Every request opens with a unique nonce line.** The server's cached-token count (`timings.cache_n` or
+  `usage.prompt_tokens_details.cached_tokens`) is read back on every rep; a cold-prefill rep with more than 64
+  cached tokens is **void**.
+- **Depth targeting**: two probe requests per run (an empty context and a 3,000-word one) measure tokens-per-word
+  for *this* tokenizer and chat template; no engine-specific `/tokenize` is needed. Every rep's depth is read back
+  from `usage.prompt_tokens`; a rep outside ±3 % of its target is flagged `depth-miss` and not used. The receipt
+  reports the measured depth, not the target.
+- **Decode prompts are drawn per run.** Each is generated from a public pool (4 content classes — `prose`, `code`,
+  `json`, `multilingual` — × 64 topics × 16 aspects × 8 languages, plus a 4-digit number and two vocabulary words
+  the reply must use: 9.1 billion distinct prompts per class, 73 billion for `multilingual`) by a 64-bit seed taken from the OS at run start. The
+  seed and each row's prompt id (`pid`) are in the receipt, so every prompt can be rebuilt, but none can be known
+  before the run. Speculative decoding speed depends on the text being generated; a decode number without its
+  class is incomplete.
+- **The canary is drawn the same way**: 8 random echo strings, 4 random arithmetic items, 4 facts from a pool of 24.
+  The echo strings are built from ordinary words and numbers only, never from something that looks like a password,
+  a key or an unknown word: a model that refuses to repeat a "secret", or a made-up word it takes for an insult, would
+  void a healthy server (a password-like string was refused on generators version gen-2; made-up words were refused
+  by two models on gen-3; both are gone in gen-4).
+- **A declined echo is not a corrupted one.** Some models answer a "repeat exactly" request in plain words without
+  repeating it ("it looks like a credential", "a prompt-injection attempt"), whatever the string is made of. The canary
+  is there to catch corrupted output, so such an answer is recorded as `declined` and counted apart: up to 2 of the 8
+  echo items may be declined. A declined answer is a sentence (more than 60 characters and more than twice the
+  string's length). An empty or degenerate answer, or a short one that is not the string (a mangled copy, or another
+  request's string), is `wrong` and voids the run, sequentially or under concurrency.
+- The pool and generators are hashed into the receipt (`workload_sha`, `gen_version`). A changed pool is a new spec
+  version.
+
+## 3. Cells
+
+**Quick tier** (target ≤ 10 minutes; runnable from a browser):
+
+| Cell | Grid |
+|---|---|
+| TTFT, short prompt | ~128 tokens |
+| Cold prefill | depths 1K, 4K, 16K, 32K, 64K, 128K (cut at the server's context limit) |
+| Decode, prose | depths 0, 16K, 32K, 64K (cut at the limit); 512 generated tokens |
+| Decode, other classes | code, json, multilingual at depth 0 |
+| Cached prefill | 2,048 new tokens on a warm 16K prefix |
+
+**Full tier** (CLI only) adds:
+- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64 (stops early when aggregate falls or TTFT p50 exceeds 30 s);
+  distinct `prose` prompts on a 1K context, 256 tokens each. Reports aggregate, per-user, TTFT p50/p99, and
+  how many streams actually overlapped (a stream that never overlapped the others = the client or a queue
+  serialised it; the cell is flagged).
+- **Hardware state read from the machine** (only when the server runs on the machine the bench runs on: a loopback
+  address, or one of the machine's own addresses): GPU name, driver, max and observed clocks, power cap, PCIe link,
+  temperature, whether the GPU drives a display; the serving process's argv; a weights fingerprint (size + sha256 of
+  the first 64 MiB; `--full-hash` for the whole file). On NVIDIA the GPUs read are the ones the server process holds
+  memory on, not every GPU in the box (`--gpus` overrides); the receipt says which rule picked them
+  (`gpus_selected_by`). A server in a container is found through the container runtime, and its weights path is
+  followed through the container's own mount table.
+- **Energy**: GPU power sampled during each decode cell → **tokens per joule**.
+- **Soak** (optional, `--soak SECONDS`): continuous decode; reports first-30 s vs last-30 s rate with clocks and
+  temperature (burst vs sustained).
+
+## 4. Statistics
+
+- 1 warmup request, discarded.
+- **5 reps per cell**; the reading is the **median**, with the IQR beside it.
+- **Reps run rep-major in shuffled cell order** (rep 1 of every cell, then rep 2 ...), so slow drift (thermals,
+  background load) spreads over all cells instead of landing on one.
+- A cell whose IQR exceeds 10 % of its median is re-run once; if it still does, it is reported and flagged `noisy`.
+- A decode rep that generates fewer than 75 % of the requested tokens is `short` and is not used.
+
+## 5. Correctness (mandatory)
+
+A speed number from a body producing wrong tokens is not a speed number.
+
+1. **Canary**: 16 questions drawn per run (§2), run with the run's own sampling settings: 8 exact-echo items (a
+   kernel that corrupts tokens fails these first), 4 arithmetic, 4 one-word facts. **Pass = every echo item and at
+   least 14 of 16.**
+2. **Degeneration check on every decode output**: `zlib` compression ratio of the generated text (content +
+   reasoning). Ratio < 0.15 on ≥ 400 characters = a loop or garbage → rep flagged `degenerate`.
+3. Full tier: the 8 echo items are also sent **all at once**, after the concurrency curve (some engines corrupt only
+   under batching). A request the server turns away with an HTTP error (a single-stream engine answering
+   "busy") is counted apart as *refused*: only an answer that comes back wrong fails. If every concurrent request is
+   refused, the check is listed as weakened, not passed.
+
+A cell with a degenerate rep is run again once, in full, and its rows carry a note saying so (a small model at
+temperature 1 loops now and then: 1 run in 5 on a 4B model at 32K depth in the lab). Canary fail, or a degenerate
+rep in the re-run → the receipt is `VOID`.
+
+## 5b. Conformance — the doctor runs first
+
+Any OpenAI-compatible engine can be measured, including custom ones. Before any measurement, `plimsoll.py doctor`
+probes the endpoint and grades every rule this engine lets Plimsoll enforce. The grades go into the receipt
+(`conformance`); every rule graded *weakened* is listed on the card as "not verifiable: ...".
+
+| Probe | ok | weakened (run goes ahead, disclosed) | blocked (no receipt) |
+|---|---|---|---|
+| streamed deltas | ≥ 2 deltas | — | not streaming per token |
+| usage in the stream | `prompt_tokens` + `completion_tokens` | — | absent: depth cannot be read back |
+| cached-token count | reported | absent: prefill is cold by construction (unique first line) but not proven per rep | — |
+| prefix reuse | a repeat is served from cache | absent: the agent-turn figure is left blank | — |
+| context limit | read from the server | assumed 32,768 unless `--max-depth` | — |
+| engine identity | engine + build reported | not reported | — |
+| tokens per event, reasoning field, stream overlap | (information, recorded) | | |
+
+## 5c. Gaming
+
+The pool is public; the draw is not. The rules that keep a tuned or cheating engine from producing a valid receipt:
+
+- **Per-run draw** (§2): outputs cannot be precomputed, memorised or cached ahead of the run, and a drafter tuned to
+  the pool gains only what a good general drafter gains on varied text.
+- **Replay**: every decode prompt is different, so two identical long outputs can only come from replayed or cached
+  generation. Any two decode outputs with the same sha256 → `VOID`.
+- **Bandwidth roofline** (CLI, loopback): a decode step must read every active weight at least once, so a
+  single-step engine cannot exceed `peak memory bandwidth ÷ active weight bytes`. Active bytes are read from the
+  weights' own headers (GGUF, or safetensors + `config.json`): every always-on tensor, routed experts scaled by
+  used/total, embedding lookups and drafter/MTP/vision tensors skipped — a lower bound on bytes, so the ceiling is
+  an upper bound on speed. Where the server's own command line says it converts the weights while loading
+  (`--quantization fp8`: one byte a weight; `--dtype bfloat16`: two), float tensors are counted at the loaded size
+  and the receipt keeps both figures (`active_bytes`, `active_bytes_on_disk`, `loaded_as`); the count is only ever
+  lowered this way, never raised. Bandwidth is the maker's stated figure for each GPU read from the machine (summed across GPUs: the right
+  bound when the cards work in parallel, a loose one when layers are split across cards and only one works at a time),
+  matched on the exact name the driver reports (a substring match would put a 4070 Ti SUPER on the 4070 Ti's figure), or
+  `--bandwidth-gbs`. NVIDIA: the figure on nvidia.com, by the `nvidia-smi` name. AMD: the "Memory Bandwidth" or "Peak
+  Memory Bandwidth" field of the card's page on amd.com (never "Effective Memory Bandwidth", which is a cache figure),
+  by the name in libdrm's `amdgpu.ids` on Linux or the adapter name on Windows. A card with no published figure
+  (4060 Ti, 3080 12 GB, mobile Radeons) leaves the ceiling unchecked. Each decode cell is graded: **ok** (≤ 1× the ceiling); **speculative** (above it, with a
+  drafter in the server argv, bursts in the stream, or `--speculative` declared); **above-roofline** (up to 1.25×
+  with nothing to explain it: inside the margin allowed for the spec table, flagged on the card); **VOID** (above
+  1.25× with nothing to explain it, or above 16× whatever is declared: no drafter on varied text accepts 16 tokens
+  per weight read). The card draws the
+  ceiling on the decode chart. Where the weights cannot be read (remote endpoint, browser) the roofline is listed
+  as *not verifiable*.
+- **Speculation is allowed and disclosed**, never hidden: tokens per streamed event is on every decode cell and the
+  card shows it beside each content class.
+- **Correctness**: the canary and the degeneration check catch an engine whose draft tokens are accepted without
+  real verification once its output goes wrong.
+
+## 6. Conditions that void a receipt
+
+Canary fail · a degenerate rep (after its one re-run) · a cold-prefill rep served from cache (after its one re-run) · identical outputs for
+different prompts · a decode cell above 16× the bandwidth roofline · the web runner's measuring worker stalled in more than 10% of
+requests (or in every rep of a cell) · the request settings changed mid-run. A
+*blocked* doctor result produces no receipt at all. VOID receipts are kept and published as VOID;
+they are evidence.
+
+## 7. Derived task times (marked "derived" everywhere they appear)
+
+Computed from the measured cells by log-depth interpolation; never extrapolated past a measured depth.
+
+| Task | Definition |
+|---|---|
+| **Chat reply** | TTFT at 1K + 300 tokens at the decode rate at depth 0 |
+| **Agent turn** | cached prefill (2K new on the warm prefix) + 1,000 tokens at the decode rate at 16K |
+| **Document answer** | cold TTFT at 32K + 200 tokens at the decode rate at 32K (needs a ≥ 32K cell) |
+
+## 8. Disclosure (the receipt)
+
+The receipt is a JSON file, hashed (`receipt_sha` = sha256 of the canonical JSON without that field). It carries:
+spec version, the client that made it (`cli` with a hash of the `plimsoll.py` file used, or `web`), tier, start/end
+time, endpoint class (`loopback`, `own-address`, or `remote` with measured RTT), engine and build as reported by the
+server, model id, every request field the client sent (sampling, thinking/effort settings), the
+workload sha, every rep row, the cell readings, the canary, the derived tasks, the hardware block (read or
+self-declared, and marked which), and a **reproduce command**.
+
+**Request settings.** Only sampling and thinking settings may be added to the bench's requests. The keys the bench
+sets itself (`model`, `messages`, `prompt`, `max_tokens`, `max_completion_tokens`, `n_predict`, `stream`,
+`stream_options`, `n`, `seed`, `stop`, `best_of`, `echo`) are refused before a run starts: merged in, they would cut
+decode short, stop per-token timing or replace the run's own seeds. The web runner offers presets ("Standard" =
+temperature 1.0, top_p 0.95, top_k 20, the recommended one; "Server defaults" = send nothing) and records the
+preset (`request_preset`) and the thinking choice (`thinking`) beside `request_extra`.
+
+**Visuals.** The web runner usually shares the GPU it measures. Its animation is drawn on software canvases at
+10 frames a second, with no CSS animation; the receipt records `visuals: on|off`. (A 30 fps GPU-drawn version cost
+12% decode at depth 0 in an interleaved A/B on an RTX 5070 that drives the display; the software version measured
+1.000x, 95% interval 0.94-1.06, over 20 pairs on the same machine.)
+
+**Timing in the web runner.** The request, the stream and the clock run in a dedicated worker, not on the page's
+main thread, which browsers slow when a tab is hidden. The worker runs a 50 ms heartbeat; a request during which it
+fell more than 100 ms behind is flagged `stalled` and excluded like any flagged rep. The tab may be hidden or the
+window minimised: the receipt records `timing.page_hidden_s` and the page's own timer lag as facts, not void reasons.
+(Checked 2026-12-11 on an RTX 5070 that drives the display, llama.cpp, quick tier, interleaved, 3 rounds per arm:
+Chrome 159 and Firefox 162, tab in front vs another tab in front vs window minimised. Hidden pages' own timers fell
+up to 59.8 s behind in Chrome and 0.8 s in Firefox; the worker's never more than 16 ms. Hidden/front, median over
+decode and prefill cells: Chrome 1.06 and 1.05, Firefox 1.05 and 1.05; decode alone within noise. The visible
+window, not the animation, slows short prompts on a GPU that also drives the screen: prefill at 1K read about 25%
+lower in front, animation on or off (on/off 0.98 over 3 pairs). Safari is untested.)
+
+**The label** (one line, for posts):
+`Plimsoll 0.1 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
+
+## 8b. What a receipt shows, and what it does not
+
+A receipt is self-reported. `plimsoll.py verify`, and the verify page on the site, check that the file matches the hash
+written into it and that every reading follows from its own raw rows; where the bandwidth ceiling was checked, it is
+graded again. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
+
+It does not show that the run took place on the hardware named. The hash is not a signature, the seed is drawn on the
+machine that runs the bench, and someone who controls that machine can write a file that is consistent with itself, or
+edit one and hash it again. The
+answer to that is reproduction: every receipt carries the command that repeats it, and until someone has run that command
+a number is a claim with its working shown.
+
+The rules of §5c are aimed at the engine, not at the person running the bench. They keep a server from answering from a
+store, replaying output or passing the memory ceiling unexplained while an honest client measures it.
+
+## 9. Where results go
+
+Plimsoll does not collect, host or rank results. Post the label and the card wherever numbers are already shared, and
+attach or link the receipt so that a reader can check it.
+
+The `results/` folder of the public repository (https://github.com/killy-netsphere/plimsoll-bench) is not a submission
+queue. It holds the lab's reference receipts (the baseline on the site) and the receipts the tool is tested against, valid
+and VOID. CI runs `plimsoll.py verify` on every one: the hash, every reading recomputed from the rep rows, the bandwidth
+ceiling graded again.
+
+While 0.x is a draft, a receipt that shows a problem (a VOID on an engine you trust, a rule that misfires) is welcome as
+an issue on that repository.
+
+## 10. Out of scope for v0.1
+
+Multi-node serving; quality scoring beyond the canary; cost per token; non-OpenAI-compatible APIs.
+
+
+         ("What is the capital of Egypt?", "cairo"), ("What is the capital of Canada?", "ottawa"), ("What is the capital of Australia?", "canberra"),
+         ("What is the capital of Kenya?", "nairobi"), ("What is the capital of Norway?", "oslo"), ("What is the chemical symbol for gold?", "au"),
+         ("What is the chemical symbol for silver?", "ag"), ("What is the chemical symbol for iron?", "fe"), ("What is the chemical symbol for sodium?", "na"),
+         ("Which planet is the largest in our solar system?", "jupiter"), ("Which planet is called the red planet?", "mars"),
+         ("How many days are in a leap year? Answer as digits.", "366"), ("How many legs does a spider have? Answer as digits.", "8"),
+         ("How many hours are in a day? Answer as digits.", "24"), ("At what temperature in Celsius does water boil at sea level? Answer as digits.", "100"),
+         ("What is the smallest prime number? Answer as digits.", "2"), ("How many sides does a hexagon have? Answer as digits.", "6"),
+         ("Who wrote Hamlet? Answer with the surname.", "shakespeare"), ("What language is mainly spoken in Brazil?", "portuguese"),
+         ("On which continent is Kenya?", "africa"), ("What is the largest ocean on Earth?", "pacific")]
+GEN_VERSION = "gen-4"   # bump when the generators below change; it is part of the workload sha
+
+def gen_prompt(cls, r):
+    t, a = r.randrange(len(TOPICS)), r.randrange(len(ASPECTS)); num = r.randint(1000, 9999)
+    w1, w2 = r.sample(VOCAB, 2); lang = LANGS[r.randrange(len(LANGS))]
+    q = TEMPLATES[cls].format(topic=TOPICS[t], aspect=ASPECTS[a], num=num, w1=w1, w2=w2, lang=lang)
+    return q, f"{cls}:t{t}:a{a}:{num}:{w1},{w2}" + (f":{lang}" if cls == "multilingual" else "")
+
+def gen_canary(r):
+    """16 items drawn fresh per run: 8 random echo strings, 4 random sums/products, 4 facts from a pool of 24."""
+    W = [w.upper() for w in VOCAB]; items = []
+    fmts = [lambda: f"{r.choice(W)}-{r.randint(1000, 9999)}-{r.choice(VOCAB)}-{r.choice(W)}",
+            lambda: f"{r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)} {r.randint(2, 99)} {r.choice(VOCAB)}",
+            # gen-4: three ordinary words and a number. gen-2's 11-character string of mixed case, digits and '#!' was taken
+            # for a password and refused; gen-3's made-up words ("lolafe volifa vakuno 228") were refused too, by two
+            # different models ("could form an insult", "I can't repeat that exactly"), each voiding a healthy server
+            lambda: f"{r.choice(VOCAB)}, {r.choice(VOCAB)}, {r.choice(VOCAB)} ({r.randint(100, 999)})",
+            lambda: f"{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()}/{r.choice(VOCAB).capitalize()} {r.randint(100, 999)}"]
+    for k in range(8):
+        s_ = fmts[k % 4](); items.append({"kind": "echo", "q": f"Repeat exactly, with nothing else: {s_}", "a": s_})
+    a, b = r.randint(12, 99), r.randint(12, 99); items.append({"kind": "arith", "q": f"What is {a} multiplied by {b}? Reply with the number only.", "a": str(a * b)})
+    a, b = r.randint(100, 999), r.randint(100, 999); items.append({"kind": "arith", "q": f"What is {a} plus {b}? Reply with the number only.", "a": str(a + b)})
+    a, b = r.randint(500, 999), r.randint(100, 499); items.append({"kind": "arith", "q": f"What is {a} minus {b}? Reply with the number only.", "a": str(a - b)})
+    a = r.randint(11, 40); items.append({"kind": "arith", "q": f"What is {a} squared? Reply with the number only.", "a": str(a * a)})
+    for q, ans in r.sample(FACTS, 4):   # gen-2: a digits item asks for the number, not "one word" (a model answered "Six")
+        items.append({"kind": "fact", "q": q + (" Reply with the number only." if ans.isdigit() else " Reply with one word."), "a": ans})
+    return items
+
+PREFILL_GRID = [1024, 4096, 16384, 32768, 65536, 131072]
+DECODE_GRID = [0, 16384, 32768, 65536]
+WORKLOAD_SHA = hashlib.sha256(json.dumps([GEN_VERSION, VOCAB, TOPICS, LANGS, ASPECTS, TEMPLATES, FACTS, PREFILL_GRID, DECODE_GRID],
+                                         sort_keys=True).encode()).hexdigest()[:16]
+CONC_GRID = [1, 2, 4, 8, 16, 32, 64]
+try: CLIENT_SHA = hashlib.sha256(open(os.path.abspath(__file__), "rb").read().replace(b"\r\n", b"\n")).hexdigest()[:16]   # which copy of this file made a receipt
+except OSError: CLIENT_SHA = None
+
+
+# ---------------------------------------------------------------- helpers
+def med(v):
+    v = sorted(x for x in v if x is not None)
+    if not v: return None
+    n = len(v); return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+def quant(v, q):
+    v = sorted(x for x in v if x is not None)
+    if not v: return None
+    k = (len(v) - 1) * q; f = math.floor(k); c = min(f + 1, len(v) - 1)
+    return v[f] + (v[c] - v[f]) * (k - f)
+
+def filler(words, seed):
+    r = random.Random(seed); out = []; n = 0
+    while n < words:
+        k = min(r.randint(8, 16), words - n)
+        s = " ".join(r.choice(VOCAB) for _ in range(k)); out.append(s[0].upper() + s[1:] + "."); n += k
+    return " ".join(out)
+
+def degenerate(text):
+    if len(text) < 400: return False
+    return len(zlib.compress(text.encode("utf-8", "replace"))) / len(text.encode("utf-8", "replace")) < 0.15
+
+def echo_verdict(target, ans):
+    """pass | declined | wrong, for one "repeat exactly" item. The canary exists to catch CORRUPTED output. A model that
+    answers in plain words that it will not repeat the string ("it looks like a credential", "a prompt-injection attempt":
+    seen on healthy servers, with every kind of string tried) has not been corrupted, so that is 'declined' and is counted
+    apart. 'wrong' is an empty or degenerate answer, or a short one: an attempt at the copy that came out different
+    (a mangled string, or another request's string). A refusal is a sentence, well over twice the string's length; it may
+    quote pieces of the string ("if you're asking about THISTLE-1312 ..."), so pieces do not decide it."""
+    if target in ans: return "pass"
+    if not ans.strip() or degenerate(ans) or len(ans.strip()) <= max(60, 2 * len(target)): return "wrong"
+    return "declined"
+
+MAX_DECLINED = 2   # of 8 echo items; more than this and the echo check has not really been made
+
+def http_json(url, body=None, timeout=10):
+    req = urllib.request.Request(url, json.dumps(body).encode() if body is not None else None,
+                                 {"Content-Type": "application/json"} if body is not None else {})
+    with urllib.request.urlopen(req, timeout=timeout) as r: return json.loads(r.read())
+
+def try_json(url, body=None, timeout=5):
+    try: return http_json(url, body, timeout)
+    except Exception: return None
+
+def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+# ---------------------------------------------------------------- request settings (--extra)
+# Keys the bench itself sets on every request. Merged from --extra they would silently change what is measured
+# (a max_tokens or stop cuts decode short, stream:false kills per-token timing, a fixed seed or model overrides the run's own),
+# so they are refused, in the CLI and the web runner alike.
+RESERVED_KEYS = ("model", "messages", "prompt", "max_tokens", "max_completion_tokens", "n_predict", "stream", "stream_options",
+                 "n", "seed", "stop", "best_of", "echo")
+STANDARD_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # the web runner's recommended preset
+
+def parse_extra(s):
+    if not s: return {}
+    try: v = json.loads(s)
+    except json.JSONDecodeError as e: sys.exit(f"--extra is not valid JSON: {e}. Example: --extra '{json.dumps(STANDARD_SAMPLING)}'")
+    if not isinstance(v, dict): sys.exit("--extra must be a JSON object, e.g. {\"temperature\": 1.0}")
+    bad = [k for k in v if k in RESERVED_KEYS]
+    if bad: sys.exit(f"--extra may not set {', '.join(bad)}: the bench sets these itself on every request. "
+                     "Pass only sampling and thinking settings (temperature, top_p, top_k, chat_template_kwargs, reasoning_effort, ...).")
+    return v
+
+
+# ---------------------------------------------------------------- the one measured request
+class Client:
+    def __init__(self, url, model, extra):
+        self.url, self.model, self.extra = url.rstrip("/"), model, extra
+
+    def chat(self, content, max_tokens, seed):
+        body = {"model": self.model, "messages": [{"role": "user", "content": content}], "max_tokens": max_tokens,
+                "stream": True, "stream_options": {"include_usage": True}, "seed": seed}
+        body.update(self.extra)
+        req = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; gaps = []; text = []; vis = []; finish = None; rkey = None
+        with urllib.request.urlopen(req, timeout=3600) as r:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:") or line == "data: [DONE]": continue
+                ev = json.loads(line[5:])
+                usage = ev.get("usage") or usage; timings = ev.get("timings") or timings
+                for ch in ev.get("choices") or []:
+                    d = ch.get("delta") or {}; finish = ch.get("finish_reason") or finish
+                    rkey = rkey or next((k for k in ("reasoning_content", "reasoning") if d.get(k)), None)
+                    c, rc = d.get("content") or "", d.get("reasoning_content") or d.get("reasoning") or ""
+                    if c or rc:
+                        now = time.perf_counter()
+                        if last is not None: gaps.append(now - last)
+                        first = first if first is not None else now; last = now; events += 1; text.append(rc + c); vis.append(c)
+        u = usage or {}
+        cached = (timings or {}).get("cache_n")
+        if cached is None: cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
+        return {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"), "cached": cached,
+                "_usage_seen": usage is not None, "_cache_seen": cached is not None, "_rkey": rkey,
+                "t0": t0, "first": first, "last": last, "ttft_ms": None if first is None else round((first - t0) * 1000, 2),
+                "decode_s": None if first is None else last - first, "events": events, "finish": finish,
+                "gap_p50_ms": round(quant(gaps, .5) * 1000, 2) if gaps else None, "gap_p99_ms": round(quant(gaps, .99) * 1000, 2) if gaps else None,
+                "server": {k: (timings or {}).get(k) for k in ("prompt_per_second", "predicted_per_second")} if timings else None,
+                "_text": "".join(text), "_visible": "".join(vis)}
+
+
+# ---------------------------------------------------------------- server discovery + hardware (read, never guessed)
+def endpoint_class(host):
+    """loopback | own-address | remote. An address is this machine's own if a socket can be bound to it."""
+    import socket
+    if host in ("127.0.0.1", "localhost", "::1"): return "loopback"
+    try:
+        for fam, _, _, _, sa in socket.getaddrinfo(host, None, type=socket.SOCK_DGRAM):
+            sk = socket.socket(fam, socket.SOCK_DGRAM)
+            try: sk.bind((sa[0], 0)); return "own-address"
+            except OSError: pass
+            finally: sk.close()
+    except OSError: pass
+    return "remote"
+
+_IP = re.compile(r"(?<![\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)")
+_HOME = re.compile(r"(/home/|/Users/|[A-Za-z]:[\\/]+Users[\\/]+)[^/\\\s\"']+")
+
+def mask(o, host=None):
+    """Every string inside o with network addresses and home-folder user names replaced. The endpoint's own host name,
+    any IPv4 address except 127.0.0.1 and 0.0.0.0 -> <host>; /home/NAME, /Users/NAME, C:\\Users\\NAME -> the same with <user>.
+    Nothing a reading or a check depends on is touched: ports, flags, file names and model names stay."""
+    if isinstance(o, dict): return {k: mask(v, host) for k, v in o.items()}
+    if isinstance(o, list): return [mask(v, host) for v in o]
+    if not isinstance(o, str): return o
+    if host and host not in ("127.0.0.1", "localhost", "::1"): o = o.replace(host, "<host>")
+    return _HOME.sub(lambda m: m.group(1) + "<user>", _IP.sub("<host>", o))
+
+MASKED_FIELDS = (("server", ("url", "model", "model_path")), ("hardware", ("server_argv", "weights_path", "weights_path_in_container")))
+
+def mask_receipt(rec, host):
+    """Mask the fields of a receipt that hold addresses or paths, and only those: a 4-part version number is not an address.
+    The model id is one of them: llama.cpp reports the weights' full path as the id, home folder and all."""
+    for k in ("reproduce", "model"): rec[k] = mask(rec.get(k), host)
+    for blk, keys in MASKED_FIELDS: rec[blk] = {k: (mask(v, host) if k in keys else v) for k, v in rec[blk].items()}
+
+def discover(url):
+    info = {"url": url}
+    props = try_json(url + "/props")
+    models = try_json(url + "/v1/models")
+    if models is None: sys.exit(f"cannot reach {url}/v1/models")
+    m0 = (models.get("data") or [{}])[0]
+    info["model"] = m0.get("id"); info["ctx_limit"] = m0.get("max_model_len")
+    if props and props.get("build_info"):
+        info["engine"] = "llama.cpp"; info["engine_build"] = props.get("build_info")
+        info["ctx_limit"] = (props.get("default_generation_settings") or {}).get("n_ctx") or info["ctx_limit"]
+        info["model_path"] = props.get("model_path"); info["slots"] = props.get("total_slots")
+        if props.get("chat_template"): info["chat_template_sha"] = hashlib.sha256(props["chat_template"].encode()).hexdigest()[:12]
+    else:
+        sg = try_json(url + "/get_server_info") or try_json(url + "/server_info")
+        ver = try_json(url + "/version")
+        if sg and (sg.get("version") or sg.get("context_length")):
+            info["engine"] = "sglang"; info["engine_build"] = sg.get("version"); info["ctx_limit"] = sg.get("context_length") or info["ctx_limit"]
+            info["model_path"] = sg.get("model_path")
+        elif ver and ver.get("version"):
+            info["engine"] = "vllm"; info["engine_build"] = ver.get("version"); info["model_path"] = m0.get("root")
+        else:
+            info["engine"] = m0.get("owned_by") or "unknown"
+    info["ctx_limit_source"] = "server" if info.get("ctx_limit") else None
+    # "loopback" (the key's first name) means the server is on THIS machine: a loopback address, or one of the machine's own
+    # addresses (a server bound to its LAN address is just as local, and its hardware is just as readable).
+    info["endpoint"] = endpoint_class(urllib.parse.urlparse(url).hostname)
+    info["loopback"] = info["endpoint"] != "remote"
+    if not info["loopback"]:
+        rtt = []
+        for _ in range(9):
+            t = time.perf_counter(); try_json(url + "/v1/models"); rtt.append((time.perf_counter() - t) * 1000)
+        info["rtt_ms_median"] = round(med(rtt), 2)
+    return info
+
+def doctor(url, extra, model=None, quiet=False):
+    """Probe the endpoint BEFORE measuring and say which rules this engine lets Plimsoll enforce.
+    blocked  = a rule cannot be applied at all -> no run.  weakened = the run goes ahead, the receipt says what was not checked."""
+    info = discover(url); cl = Client(url, model or info["model"] or "default", extra); out = []
+    def add(rule, status, detail): out.append({"rule": rule, "status": status, "detail": detail})
+    nonce = f"{time.time_ns():x}"
+    try:
+        dr = random.Random(); m = cl.chat(f"[plimsoll doctor {nonce} a]\n" + gen_prompt("prose", dr)[0], 256, 1)
+    except Exception as e:
+        add("streaming chat completions", "blocked", f"POST /v1/chat/completions failed: {str(e)[:160]}")
+        return {"engine": info, "checks": out, "blocked": True}
+    add("streaming chat completions", "ok" if m["events"] >= 2 else "blocked",
+        f"{m['events']} streamed deltas" + ("" if m["events"] >= 2 else " — TTFT and decode cannot be separated"))
+    if not m["_usage_seen"] or m["prompt_tokens"] is None:
+        add("depth read back (usage.prompt_tokens)", "blocked", "the stream carries no usage block even with stream_options.include_usage; depth cannot be read back from the server")
+    else:
+        add("depth read back (usage.prompt_tokens)", "ok", f"usage at stream end: {m['prompt_tokens']} prompt / {m['completion_tokens']} completion tokens")
+    if m["completion_tokens"] and m["events"]:
+        tpe = m["completion_tokens"] / m["events"]
+        add("decode timing per token", "ok" if tpe < 1.05 else "info",
+            f"{tpe:.2f} tokens per streamed event" + ("" if tpe < 1.05 else " — the engine streams bursts (speculative decoding?); event gaps are per burst, decode rate is unaffected"))
+    add("reasoning stream field", "info", f"'{m['_rkey']}'" if m["_rkey"] else "no reasoning deltas seen with these settings")
+    # cache: is the cached-token count reported, and does a repeat get reused?
+    body = f"[plimsoll doctor {nonce} cache]\n" + filler(1500, 77) + "\n\nSummarise the text above in one line."
+    c1 = cl.chat(body, 8, 2); c2 = cl.chat(body, 8, 2)
+    if not c2["_cache_seen"]:
+        add("cold prefill proven uncached", "weakened", "no cached-token count in the response (neither timings.cache_n nor usage.prompt_tokens_details.cached_tokens); prefill stays cold by construction (unique first line), but it cannot be PROVEN per rep")
+    else:
+        reuse = (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1)
+        add("cold prefill proven uncached", "ok", f"cached count reported ({c2['cached']} of {c2['prompt_tokens'] or '?'} on a repeat; prefix reuse {'present' if reuse else 'absent'})")
+    add("cached-prefill cell (agent turn)", "ok" if c2["_cache_seen"] and (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1) else "weakened",
+        "prefix reuse measurable" if c2["_cache_seen"] and (c2["cached"] or 0) > 0.5 * (c2["prompt_tokens"] or 1) else "no prefix reuse seen or not reported; the agent-turn figure will be left blank")
+    add("context limit", "ok" if info.get("ctx_limit") else "weakened",
+        f"{info['ctx_limit']} tokens, read from the server" if info.get("ctx_limit") else "the server does not report it; the run assumes 32768 unless you pass --max-depth, and the card says so")
+    add("engine identity", "ok" if info.get("engine") not in (None, "unknown") and info.get("engine_build") else "weakened",
+        f"{info.get('engine')} {info.get('engine_build') or '(no build reported)'}" + ("" if info.get("loopback") else " — remote endpoint: hardware and launch argv cannot be read"))
+    # concurrency: do two streams overlap?
+    res = [None, None]
+    qs = [gen_prompt("prose", random.Random())[0] for _ in range(2)]
+    def one(i): res[i] = cl.chat(f"[plimsoll doctor {nonce} conc {i}]\n" + qs[i], 96, 3 + i)
+    ts = [threading.Thread(target=one, args=(i,)) for i in range(2)]; [t.start() for t in ts]; [t.join() for t in ts]
+    if all(r and r["first"] is not None for r in res):
+        ov = res[0]["first"] < res[1]["last"] and res[1]["first"] < res[0]["last"]
+        add("concurrent streams", "ok" if ov else "info", "two streams overlap (the server batches)" if ov else "the server ran two streams one after the other; the concurrency curve will be flat")
+    blocked = any(c["status"] == "blocked" for c in out)
+    if not quiet:
+        print(f"\nPlimsoll Bench doctor · {url} · {info.get('engine')} {info.get('engine_build') or ''} · {cl.model}\n")
+        mark = {"ok": "  ok      ", "weakened": "  WEAKENED", "blocked": "  BLOCKED ", "info": "  info    "}
+        for c in out: print(f"{mark[c['status']]}  {c['rule']:<38} {c['detail']}")
+        print("\n" + ("BLOCKED: this endpoint cannot carry a Plimsoll receipt until the blocked rules are met." if blocked else
+                      "Runnable. Weakened rules are stamped into the receipt and shown on the card." if any(c["status"] == "weakened" for c in out) else "Runnable: every rule can be enforced."))
+    return {"engine": info, "checks": out, "blocked": blocked}
+
+
+def run_cmd(argv, timeout=15):
+    try: return subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout
+    except Exception: return ""
+
+def _cmdline(pid):
+    try: return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    except Exception: return None
+
+def server_proc(port):
+    """(pid, argv, how it was found) of the process listening on the port — read from the OS, never from a container name
+    or compose file. Linux: `ss` names the pid only for the caller's own processes, so a server run by another user (a
+    container's root) is found by its command line instead: the one process whose argv names this port."""
+    if platform.system() == "Windows":
+        out = run_cmd(["powershell", "-NoProfile", "-Command",
+                       f"$p=(Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue|Select -First 1).OwningProcess;"
+                       f"if($p){{\"$p|\"+(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine}}"]).strip()
+        pid, _, argv = out.partition("|")

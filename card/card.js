@@ -1,29 +1,31 @@
 /* Plimsoll card — one renderer for the CLI's card.html and the web runner. A pure function of the receipt:
-   every number drawn is read from receipt.cells / .concurrency / .derived, never recomputed differently. */
+   every number drawn is read from receipt.cells / .concurrency / .derived, never recomputed differently.
+   Type: IBM Plex where the page provides it (the site and the runner serve it themselves), so a card looks the same on
+   every system; the CLI's offline card.html falls back to the system faces named after it. */
 (function (root) {
 "use strict";
 const NS = "http://www.w3.org/2000/svg";
 const C = { ground: "#0B0A08", panel: "#141210", ink: "#F5F1E6", ink2: "#A9A190", ink3: "#8B8271", rule: "#2A2419", rule2: "#3B3324",
   amber: "#E0AE3E", alarm: "#D2553A", neon: "#3FE0C8", neonDim: "#1C6A5D" };
 const CSS = `
-.pl-card{position:relative;width:1080px;height:1350px;overflow:hidden;background:${C.ground};color:${C.ink};font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.pl-card{position:relative;width:1080px;height:1350px;overflow:hidden;background:${C.ground};color:${C.ink};font-family:"IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 .pl-card *{box-sizing:border-box;margin:0;padding:0}
 .pl-grain{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;opacity:.5;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .50  0 0 0 0 .40  0 0 0 .05 0'/></filter><rect width='260' height='260' filter='url(%23n)'/></svg>")}
 .pl-page{position:absolute;left:72px;right:72px;top:46px;bottom:40px}
-.pl-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid ${C.rule2};font:600 14px/1 "Segoe UI Variable Small","Segoe UI",system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:${C.ink3}}
+.pl-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid ${C.rule2};font:600 14px/1 "IBM Plex Sans","Segoe UI Variable Small","Segoe UI",system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:${C.ink3}}
 .pl-top .l{display:flex;align-items:center;gap:12px}.pl-top b{color:${C.ink}}
-.pl-h1{margin-top:22px;font:400 36px/1.12 "Sitka Banner",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-h1{margin-top:22px;font:400 36px/1.12 "IBM Plex Serif","Sitka Banner",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-h1 em{font-style:normal;color:${C.amber}}
-.pl-dek{margin-top:8px;font:400 18px/1.3 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:${C.ink2};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-dek{margin-top:8px;font:400 18px/1.3 "IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:${C.ink2};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-dek.void{color:${C.alarm}}
-.pl-ct{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:baseline;font:700 20px/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+.pl-ct{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:baseline;font:700 20px/1 "IBM Plex Sans","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 .pl-ct span{font-weight:400;color:${C.ink2}}
 .pl-card svg.pl-chart{position:absolute;left:0;overflow:visible}
-.pl-card svg text{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
-.pl-num{font-family:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif}
-.pl-foot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid ${C.rule2};padding-top:11px;font:400 13.5px/1 "Segoe UI Variable Small","Segoe UI",system-ui,sans-serif;letter-spacing:.04em;color:${C.ink3}}
+.pl-card svg text{font-family:"IBM Plex Sans","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.pl-num{font-family:"IBM Plex Sans",Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif}
+.pl-foot{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid ${C.rule2};padding-top:11px;font:400 13.5px/1 "IBM Plex Sans","Segoe UI Variable Small","Segoe UI",system-ui,sans-serif;letter-spacing:.04em;color:${C.ink3}}
 .pl-foot b{color:${C.ink};font-weight:700;letter-spacing:.05em}
-.pl-void{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-18deg);font:800 300px/1 Bahnschrift,"Segoe UI",sans-serif;color:${C.alarm};opacity:.2;letter-spacing:.04em;pointer-events:none}
+.pl-void{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-18deg);font:700 300px/1 "IBM Plex Sans",Bahnschrift,"Segoe UI",sans-serif;color:${C.alarm};opacity:.2;letter-spacing:.04em;pointer-events:none}
 `;
 
 function el(t, a, p, txt) { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; if (p) p.appendChild(e); return e; }
@@ -31,6 +33,14 @@ function h(t, cls, p, html) { const e = document.createElement(t); if (cls) e.cl
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = v => v == null ? "–" : v >= 100 ? Math.round(v).toLocaleString("en-US") : v >= 10 ? v.toFixed(1) : v.toFixed(2);
 const kk = n => n == null ? "?" : n >= 1000 ? (n / 1000).toFixed(n >= 9950 ? 0 : 1).replace(/\.0$/, "") + "K" : String(Math.round(n));
+
+// A one-line field must never lose its end: step the type down until the line fits. Needs the card to be in the page;
+// where it is not (nothing to measure), the line keeps its size and its ellipsis.
+function fit(e, from, to) {
+  if (!e.clientWidth) return true; let s = from;
+  while (e.scrollWidth > e.clientWidth && s > to) { s -= 0.5; e.style.fontSize = s + "px"; }
+  return e.scrollWidth <= e.clientWidth;
+}
 
 function mark(p, size, color) {   // the Plimsoll mark: a ring crossed by its load line
   const s = el("svg", { width: size, height: size, viewBox: "0 0 24 24" }, p);
@@ -117,10 +127,12 @@ function render(rec, host) {
   const x = rec.request_extra || {}, kw = x.chat_template_kwargs || {};
   const think = kw.reasoning_effort ? "effort " + kw.reasoning_effort : kw.enable_thinking != null ? "thinking " + (kw.enable_thinking ? "on" : "off") : x.reasoning_effort ? "effort " + x.reasoning_effort : "thinking default";
   const wa = hw.weights_active || {}, prec = (!wa.precision ? "" : wa.precision_share < 0.95 ? ` · mostly ${wa.precision} (${Math.round(100 * wa.precision_share)}% of bytes)` : ` · ${wa.precision} weights`) + (wa.loaded_as ? `, ${wa.loaded_as}` : "");   // read from the weights' own header, never from a file name
-  const dek = rec.void ? `VOID — ${rec.void[0]}` : `${eng}${prec} · ${think} · temp ${x.temperature ?? "default"} · median of ${rec.reps} · canary ${rec.canary.passed}/${rec.canary.of}`;
+  const can = `canary ${rec.canary.passed}/${rec.canary.of}`, run = `${eng}${prec} · ${think} · temp ${x.temperature ?? "default"} · median of ${rec.reps}`;
+  const dek = rec.void ? `VOID — ${rec.void[0]}` : `${run} · ${can}`;
   const SHORT = { "bandwidth roofline": "bandwidth ceiling", "cold prefill proven uncached": "cache count", "cached-prefill cell (agent turn)": "prefix reuse", "context limit": "context limit", "engine identity": "engine build" };
   const weak = (rec.weakened || []).map(r => SHORT[r] || r);
-  h("div", "pl-dek" + (rec.void ? " void" : ""), page, esc(dek));
+  const dekEl = h("div", "pl-dek" + (rec.void ? " void" : ""), page, esc(dek));
+  if (!fit(dekEl, 18, 14) && !rec.void) dekEl.textContent = `${can} · ${run}`;   // still too long at the smallest size: the canary count is the part that must stay
   const rl = rec.roofline && rec.roofline.checked ? rec.roofline : null;
   const over = rl ? Math.max(0, ...(rl.cells || []).map(c => c.ratio)) : 0;
   if (!rec.void && over > 1) weak.unshift(`decode ${over.toFixed(1)}× over the memory-bandwidth ceiling (${rl.speculation_in_argv ? "drafter in the server argv" : rl.speculation_declared ? "speculation declared by the submitter, not shown by the server" : "bursts in the stream"})`);

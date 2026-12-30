@@ -1,7 +1,7 @@
 {
- "plimsoll": "0.1",
- "workload_sha": "fb6f436e0a3eab61",
- "gen_version": "gen-3",
+ "plimsoll": "0.2",
+ "workload_sha": "1911a377b771cc68",
+ "gen_version": "gen-4",
  "vocab": [
   "ledger",
   "lantern",

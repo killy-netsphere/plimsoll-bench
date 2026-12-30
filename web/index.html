@@ -3,21 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plimsoll Bench — runner</title>
+<title>Plimsoll Bench — runner: measure your own endpoint in the browser</title>
+<meta name="description" content="Run the Plimsoll quick tier from your browser against your own OpenAI-compatible endpoint: decode at depth, cold and cached prefill, a correctness canary, and a receipt and card at the end. Nothing leaves your tab but the requests to your server.">
+<link rel="canonical" href="https://plimsollbench.com/run/">
+<meta property="og:title" content="Plimsoll Bench runner">
+<meta property="og:description" content="Measure your own endpoint from the browser. A few minutes, a receipt and a card at the end.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://plimsollbench.com/run/">
+<meta property="og:image" content="https://plimsollbench.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://plimsollbench.com/og.png">
+<meta name="theme-color" content="#0B0A08">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <style>
-  :root{--ground:#0B0A08;--panel:#141210;--ink:#F5F1E6;--ink-2:#A9A190;--ink-3:#8B8271;--rule:#2A2419;--rule-2:#3B3324;--amber:#E0AE3E;--alarm:#D2553A;--neon:#3FE0C8}
+  :root{--ground:#0B0A08;--panel:#141210;--ink:#F5F1E6;--ink-2:#A9A190;--ink-3:#8B8271;--rule:#2F281C;--rule-2:#4A412F;--edge:#6A5E45;--amber:#E0AE3E;--alarm:#D2553A;--neon:#3FE0C8}
   *{box-sizing:border-box}
-  /* the same header, tokens and type stacks as the site (site/style.css). No web font is loaded here: this page asks nothing of any
-     host but its own and the endpoint under test, so the stacks fall back to the system's mono and sans. */
+  /* the same header, tokens and type as the site (site/style.css). The faces are served from this page's own host, so the page
+     still asks nothing of any host but its own and the endpoint under test. Opened from the download, where the font files
+     are not present, the stacks fall back to the system's mono and sans. */
+  @font-face{font-family:"IBM Plex Sans";src:url(../fonts/plex-sans.woff2) format("woff2");font-weight:100 700;font-display:swap}
+  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
+  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-500.woff2) format("woff2");font-weight:500;font-display:swap}
+  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-600.woff2) format("woff2");font-weight:600;font-display:swap}
+  @font-face{font-family:"IBM Plex Serif";src:url(../fonts/plex-serif-400.woff2) format("woff2");font-weight:400;font-display:swap}
   :root{--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
   body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
   .top{position:sticky;top:0;z-index:10;background:rgba(11,10,8,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
   .top .wrap{max-width:1480px;margin:0 auto;padding-inline:20px;display:flex;align-items:center;justify-content:space-between;gap:16px;height:60px}
   .brand{font-family:var(--mono);font-weight:600;letter-spacing:.08em;color:var(--ink);text-transform:uppercase;font-size:14px;display:flex;align-items:center;gap:10px;text-decoration:none}
-  .brand i{width:12px;height:12px;border:1.5px solid var(--amber);border-radius:50%;display:inline-block;box-shadow:inset 0 0 0 3px var(--ground),inset 0 0 0 5px var(--amber)}
+  .brand i{width:24px;height:24px;flex:none;display:inline-block;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' fill='none' stroke='%23E0AE3E' stroke-width='2'/%3E%3Cpath d='M1 12h22' stroke='%23E0AE3E' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat}
   .brand .v{color:var(--ink-3);font-weight:500;letter-spacing:.12em;font-size:12px}
   .top nav{display:flex;gap:22px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
-  .top nav a{color:var(--ink-2);text-decoration:none}.top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--amber)}
+  .top nav a{color:var(--ink-2);text-decoration:none;padding:6px 0;border-bottom:1px solid transparent}.top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--amber);border-bottom-color:var(--amber)}
   main{max-width:1120px;margin:0 auto;padding:22px 20px 80px}
   h1{margin:0;font:600 24px/1.15 var(--mono);letter-spacing:-.01em}
   .lede{color:var(--ink-2);margin:10px 0 6px;max-width:760px}
@@ -30,7 +47,7 @@
     .rail .anim{margin-left:0;flex-basis:100%}
     .work .btns{margin-top:0}
   }
-  @media (max-width:640px){.top nav{gap:14px;font-size:11px}.top nav a.opt,.brand .v{display:none}}
+  @media (max-width:720px){.top nav{gap:13px;font-size:11px}.top nav a.nav-opt,.top nav a.nav-ext,.brand .v{display:none}.brand{font-size:13px;gap:8px;white-space:nowrap}.brand i{width:20px;height:20px}}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;margin-top:18px}
   label{display:block;color:var(--ink-3);font-size:13px;letter-spacing:.04em}
   input,textarea{width:100%;margin-top:4px;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);padding:8px 10px;font:14px/1.4 ui-monospace,Consolas,monospace}
@@ -47,6 +64,11 @@
   .two{display:grid;grid-template-columns:540px 1fr;gap:22px;margin-top:20px;align-items:start}
   #cardwrap{width:540px;height:675px;overflow:hidden;border:1px solid var(--rule-2);background:var(--panel)}
   #cardwrap>div{transform:scale(.5);transform-origin:0 0}
+  #cardwrap{position:relative}
+  #cardwrap:has(#card:empty)::after{content:"Your card is drawn here when the run finishes";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:120px 60px 0;
+    color:var(--ink-3);font:500 12px/1.6 var(--mono);letter-spacing:.12em;text-transform:uppercase;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' fill='none' stroke='%234A412F' stroke-width='1.4'/%3E%3Cpath d='M1 12h22' stroke='%234A412F' stroke-width='1.4'/%3E%3C/svg%3E") center 42%/96px no-repeat}
+  #log:empty::before{content:"The log of the run appears here.";color:var(--ink-3)}
   table{border-collapse:collapse;width:100%;font:13px/1.4 ui-monospace,Consolas,monospace}
   td,th{border-bottom:1px solid var(--rule);padding:4px 6px;text-align:right}th{color:var(--ink-3);font-weight:400}td:first-child,th:first-child{text-align:left}
   .flag{color:var(--alarm)}
@@ -84,8 +106,8 @@
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <a class="brand" href="../" aria-label="Plimsoll Bench home"><i aria-hidden="true"></i>Plimsoll Bench <span class="v" id="ver">v0.1 · quick tier</span></a>
-  <nav aria-label="Site"><a class="opt" href="../">About</a><a href="../baseline/">Baseline</a><a href="./" aria-current="page">Runner</a><a class="opt" href="../SPEC.txt">Spec</a><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></nav>
+  <a class="brand" href="../" aria-label="Plimsoll Bench home"><i aria-hidden="true"></i>Plimsoll Bench <span class="v" id="ver">v0.2 · quick tier</span></a>
+  <nav aria-label="Site"><a class="nav-opt" href="../">About</a><a href="../baseline/">Baseline</a><a href="./" aria-current="page">Runner</a><a href="../verify/">Verify</a><a class="nav-opt" href="../spec/">Spec</a><a class="nav-ext" href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></nav>
 </div></header>
 <main>
 <div class="app">
@@ -110,6 +132,8 @@ model still answers correctly, and gives you a receipt and a card. Everything ru
     <div class="sent">Sent with every request: <code id="sentPreview"></code></div>
   </div>
   <label class="full">Your hardware (a browser cannot read it — GPU, clocks, power cap; the CLI reads it for you)<input id="hw" placeholder="e.g. RTX 5070 12 GB, stock, drives the display"></label>
+  <label class="full" id="fidrow" hidden>Fidelity check (optional, prototype): does this server pick the same next token as the original weights of<select id="fidref"><option value="">no check</option></select></label>
+  <label class="full"><input type="checkbox" id="keep" style="width:auto;margin:0 7px 0 0;vertical-align:-2px;accent-color:var(--amber)">Keep network addresses and user names in the receipt (left unticked, they become &lt;host&gt; and &lt;user&gt;; 127.0.0.1 and localhost stay)</label>
 </div>
 <div class="note">You can switch tabs or minimise the window while it runs: the timing runs in a background worker that checks itself for stalls. Keep the tab open. If this GPU also drives your screen, switching away gives slightly cleaner short-prompt numbers. For concurrency, energy and hardware read from the machine, use the CLI (<code>plimsoll.py run --tier full</code>).</div>
 </aside>
@@ -137,7 +161,20 @@ model still answers correctly, and gives you a receipt and a card. Everything ru
 <script src="../card/card.js"></script>
 <script>
 "use strict";
-const SPEC = "0.1", $ = id => document.getElementById(id);
+const SPEC = "0.2", $ = id => document.getElementById(id);
+// [tokens the card really read, null or "cached"] for one cold-prompt request: the CLI's cold_read, same rule (SPEC 2)
+const FREE_REUSE = 64;
+const coldRead = (sent, reused, opening) => { const c = reused || 0; return [sent == null ? null : Math.max(0, sent - c), c <= Math.max(FREE_REUSE, opening) ? null : "cached"]; };
+// pass | altered | declined | unfinished | wrong for one "repeat exactly" item: the CLI's echo_verdict, same rule (SPEC 5)
+const PLAIN = new Set("i you it that this the a an to of is are be as in on for with not no can cannot can't don't won't would could if or and but do so sorry unable repeat exactly your my what how have here please".split(" "));
+const echoVerdict = (target, ans, finish, looping) => {
+  if (ans.includes(target)) return "pass";
+  if (!ans.trim()) return finish === "length" ? "unfinished" : "wrong";
+  if (looping) return "wrong";
+  const words = s => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [], t = words(target), a = words(ans), same = (x, y) => x.length === y.length && x.every((w, i) => w === y[i]);
+  if (same(a, t) || (/^\d+$/.test(t[t.length - 1]) && same(a, t.slice(0, -1)))) return "altered";
+  const w = ans.toLowerCase().replaceAll("\u2019", "'").match(/[a-z']+/g) || [];
+  return w.length >= 4 && w.filter(x => PLAIN.has(x)).length >= Math.max(2, 0.25 * w.length) ? "declined" : "wrong"; };
 let W = null, receipt = null, running = false, voidReasons = [];
 const log = s => { const e = $("log"); e.textContent += s + "\n"; e.scrollTop = e.scrollHeight; };
 const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : ""; $("phase").textContent = s; };
@@ -184,6 +221,18 @@ function refreshSettings() {
   const s = settings(); $("extraMsg").textContent = s.err || "";
   $("sentPreview").textContent = s.err ? "— fix the JSON above —" : Object.keys(s.extra).length ? JSON.stringify(s.extra) : "nothing extra (the server's own defaults)";
   if (!running) $("go").disabled = !!s.err;
+}
+// ---- masking: the same rule as mask() in plimsoll.py (the same two patterns, character for character), applied to the same
+// fields at the same point, before the hash. The endpoint's own host name and any IPv4 address except 127.0.0.1 and 0.0.0.0
+// become <host>; /home/NAME, /Users/NAME, C:\Users\NAME keep their start and get <user>. The box under the hardware field keeps them.
+const MASK_IP = new RegExp(String.raw`(?<![\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)`, "g");
+const MASK_HOME = new RegExp(String.raw`(/home/|/Users/|[A-Za-z]:[\\/]+Users[\\/]+)[^/\\\s\"']+`, "g");
+function mask(o, host) {
+  if (Array.isArray(o)) return o.map(v => mask(v, host));
+  if (o && typeof o === "object") { const r = {}; for (const k of Object.keys(o)) r[k] = mask(o[k], host); return r; }
+  if (typeof o !== "string") return o;
+  if (host && !["127.0.0.1", "localhost", "::1"].includes(host)) o = o.split(host).join("<host>");
+  return o.replace(MASK_IP, "<host>").replace(MASK_HOME, (m, start) => start + "<user>");
 }
 const FORM = ["url", "model", "hw", "think", "extra"];
 function saveForm() { try { const o = { preset: presetOf() }; for (const k of FORM) o[k] = $(k).value; localStorage.setItem("plimsoll-form", JSON.stringify(o)); } catch (e) {} }
@@ -310,6 +359,28 @@ async function chat(c, content, max_tokens, seed, vz) {
   V.end({ prompt_tokens: m.prompt_tokens, completion_tokens: m.completion_tokens, ttft_ms: m.ttft_ms, cached: m.cached });
   return m;
 }
+// ---- fidelity probe (prototype). The same text, cuts and request as plimsoll.py's fid_* functions.
+const FID_SAMPLING = { temperature: 0, top_k: 1, top_p: 1, min_p: 0, repeat_penalty: 1, frequency_penalty: 0, presence_penalty: 0, seed: 1 };
+let FIDREFS = [];
+fetch("fidelity/refs/index.json").then(r => r.ok ? r.json() : []).then(a => { FIDREFS = a || []; if (!FIDREFS.length) return;
+  for (const r of FIDREFS) { const o = document.createElement("option"); o.value = r.id; o.textContent = r.name; $("fidref").appendChild(o); } $("fidrow").hidden = false; }).catch(() => {});
+async function fidelity(c, entry) {
+  const [text, spec, ref] = await Promise.all([fetch("fidelity/text.txt").then(r => r.text()), fetch("fidelity/probes.json").then(r => r.json()), fetch("fidelity/refs/" + entry.file).then(r => r.json())]);
+  const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  if (sha !== spec.text_sha || ref.text_sha !== sha || ref.n !== spec.cuts.length) return { void: "the probe text and the reference do not belong together" };
+  const ask = async prompt => { const r = await fetch(c.url + "/v1/completions", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({}, FID_SAMPLING, { model: c.model, prompt, max_tokens: 1, stream: false, cache_prompt: false })) });
+    if (!r.ok) throw new Error("the server refused a raw completion request (HTTP " + r.status + ")"); return ((await r.json()).choices[0].text) || ""; };
+  const probes = spec.cuts.map(cut => { const a = cut - spec.ctx, nl = text.indexOf("\n", a); return text.slice(nl >= 0 && nl < a + 200 ? nl + 1 : a, cut); });
+  const t0 = performance.now(), ans = [];
+  for (let i = 0; i < probes.length; i++) { if (i % 20 === 0) status(`fidelity probe ${i}/${probes.length}`); ans.push(await ask(probes[i])); }
+  let steady = true; for (let i = 0; i < spec.repeat; i++) for (let k = 0; k < 2; k++) if (await ask(probes[i]) !== ans[i]) steady = false;
+  const same = ans.filter((a, i) => a === ref.answers[i]).length, p = same / ans.length;
+  const out = { reference: ref.name, reference_id: entry.id, reference_tokens_per_word: ref.tokens_per_word || null, text_sha: sha, n: ans.length, same, same_top: Math.round(10000 * p) / 100, se: Math.round(10000 * Math.sqrt(p * (1 - p) / ans.length)) / 100, steady, seconds: Math.round((performance.now() - t0) / 100) / 10 };
+  if (!steady) out.void = "the server gave different answers to the same greedy request, so its sampling settings are not the probe's";
+  else if (p < 0.5) out.void = "under half the answers match: this does not look like the reference's model";
+  return out;
+}
 async function tryJSON(u) { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }
 
 async function discover(url) {
@@ -347,7 +418,7 @@ async function run() {
   $("labelrow").style.display = "none"; document.querySelector("#cells tbody").innerHTML = ""; $("log").textContent = "";
   const st = settings(); if (st.err) { status(st.err, true); running = false; $("go").disabled = false; return; }
   saveForm(); V.on = $("anim").checked; $("anim").disabled = true;
-  const c = { url: $("url").value.replace(/\/+$/, ""), extra: st.extra };
+  const c = { url: $("url").value.replace(/\/+$/, ""), extra: st.extra }, keep = $("keep").checked;
   const started = new Date().toISOString(); await guardStart();
   try {
     W = W || await (await fetch("workload.json")).json();
@@ -358,12 +429,15 @@ async function run() {
     const TAIL = "Summarise the text above in one line.";
     status("warmup"); await chat(c, "Say hello.", 32, 999, ["warmup", 20]);
     status("calibrating depth for this tokenizer");
-    const p0 = (await chat(c, P("cal0", 0, 1, TAIL), 1, 1, ["prefill", 40])).prompt_tokens, p1 = (await chat(c, P("cal1", 3000, 2, TAIL), 1, 1, ["prefill", 4000])).prompt_tokens;
-    let overhead = p0, tpw = (p1 - p0) / 3000; log(`calibrated: overhead ${p0} tokens, ${tpw.toFixed(3)} tokens/word`);
+    const calTag = () => `prefill_4k r0 ${Date.now().toString(16)}`;   // the first line and token limit of a measured prefill request: a server cannot count honestly here and differently later
+    const p0 = (await chat(c, P(calTag(), 0, 1, TAIL), 16, 1, ["prefill", 40])).prompt_tokens;
+    const opening = Math.min((await chat(c, P(calTag(), 0, 1, TAIL), 16, 1, ["prefill", 40])).cached || 0, p0 || 0);   // the same short request under a new first line: what the server reuses now is the chat format's fixed opening
+    const p1 = (await chat(c, P(calTag(), 3000, 2, TAIL), 16, 1, ["prefill", 4000])).prompt_tokens;
+    let overhead = p0, tpw = (p1 - p0) / 3000; const tpwCal = tpw; log(`calibrated: overhead ${p0} tokens, ${tpw.toFixed(3)} tokens/word` + (opening > FREE_REUSE ? `; the chat format's own opening is reused between requests (${opening} tokens) and is not counted as read` : ""));
     const wordsFor = d => Math.max(0, Math.round((d - overhead) / tpw));
 
     // per-run draw (SPEC §5c): prompts and canary come from a seed nobody knows before the run starts; it is revealed in the receipt
-    const sb = new Uint32Array(1); crypto.getRandomValues(sb); const drawSeed = sb[0], D = rng(drawSeed);
+    const sb = new Uint32Array(1); crypto.getRandomValues(sb); const drawSeed = sb[0]; let D = rng(drawSeed);
     const rr = n => Math.floor(D() * n), ri = (a, b) => a + rr(b - a + 1), pick = a => a[rr(a.length)];
     const sample = (a, k) => { const c = a.slice(), o = []; for (let i = 0; i < k; i++) o.push(c.splice(rr(c.length), 1)[0]); return o; };
     const genPrompt = cls => { const t = rr(W.topics.length), a = rr(W.aspects.length), num = ri(1000, 9999), [w1, w2] = sample(W.vocab, 2), lang = pick(W.langs);
@@ -371,7 +445,7 @@ async function run() {
       return [q, `${cls}:t${t}:a${a}:${num}:${w1},${w2}` + (cls === "multilingual" ? `:${lang}` : "")]; };
     const genCanary = () => { const U = W.vocab.map(w => w.toUpperCase()), cap = w => w[0].toUpperCase() + w.slice(1), out = [];
       const fm = [() => `${pick(U)}-${ri(1000, 9999)}-${pick(W.vocab)}-${pick(U)}`, () => `${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)} ${ri(2, 99)} ${pick(W.vocab)}`,
-        () => Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => pick([..."bdfgklmnprstvz"]) + pick([..."aeiou"])).join("")).join(" ") + ` ${ri(100, 999)}`,   // gen-3: made-up words; a password-looking string was refused by a model
+        () => `${pick(W.vocab)}, ${pick(W.vocab)}, ${pick(W.vocab)} (${ri(100, 999)})`,   // gen-4: ordinary words; a password-looking string (gen-2) and made-up words (gen-3) were each refused by a model
         () => `${cap(pick(W.vocab))}/${cap(pick(W.vocab))}/${cap(pick(W.vocab))} ${ri(100, 999)}`];
       for (let k = 0; k < 8; k++) { const e = fm[k % 4](); out.push({ kind: "echo", q: `Repeat exactly, with nothing else: ${e}`, a: e }); }
       let a = ri(12, 99), b = ri(12, 99); out.push({ kind: "arith", q: `What is ${a} multiplied by ${b}? Reply with the number only.`, a: String(a * b) });
@@ -382,20 +456,33 @@ async function run() {
       return out; };
     const CAN = genCanary();
 
-    // canary (SPEC §5)
-    const can = []; let ci = 0;
-    for (const x of CAN) { status(`canary ${ci + 1}/${CAN.length}`);
-      let item;
-      V.light(ci, "now");
-      try { const m = await chat(c, x.q, 4096, 4242 + ci, ["canary", 40]), ans = m._visible.trim();
-        const re = new RegExp("(?<![\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
-        const ok = x.kind === "echo" ? ans.includes(x.a) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans);
-        item = { kind: x.kind, q: x.q, pass: ok, answer: ans.slice(0, 120), finish: m.finish };
-      } catch (e) { item = { kind: x.kind, q: x.q, pass: false, answer: ("ERROR " + e.message).slice(0, 120), finish: null }; }
-      V.light(ci, item.pass ? "ok" : "bad"); can.push(item); ci++; }
-    const nOk = can.filter(x => x.pass).length, echoOk = can.filter(x => x.kind === "echo").every(x => x.pass);
-    const canary = { items: can, passed: nOk, of: can.length, pass: echoOk && nOk >= 14 };
-    log(`canary ${nOk}/${can.length} ${canary.pass ? "PASS" : "FAIL"}`); if (!canary.pass) voidReasons.push(`canary ${nOk}/${can.length}`);
+    // canary (SPEC §5). One wrong echo among eight can be a slip of the model, so it is followed by eight fresh strings: a second wrong one voids the run
+    const askCan = async (items, seed0, lights) => { const res = [];
+      for (let i = 0; i < items.length; i++) { const x = items[i]; status(`canary ${i + 1}/${items.length}${lights ? "" : " (fresh strings after a wrong one)"}`); if (lights) V.light(i, "now");
+        let item;
+        try { const m = await chat(c, x.q, 4096, seed0 + i, ["canary", 40]), ans = m._visible.trim();
+          const re = new RegExp("(?<![\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
+          const v = x.kind === "echo" ? echoVerdict(x.a, ans, m.finish, (await zratio(ans) ?? 1) < 0.15) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans) ? "pass" : "wrong";
+          item = { kind: x.kind, q: x.q, pass: v === "pass", verdict: v, answer: ans.slice(0, 120), finish: m.finish }; if (v === "declined") item.declined = true;
+        } catch (e) { item = { kind: x.kind, q: x.q, pass: false, verdict: "refused", answer: ("ERROR " + e.message).slice(0, 120), finish: null, refused: true }; }
+        if (lights) V.light(i, item.verdict === "wrong" || item.refused ? "bad" : "ok"); res.push(item); }
+      return res; };
+    const can = await askCan(CAN, 4242, true), nv = (v, rs) => rs.filter(x => x.kind === "echo" && x.verdict === v).length;
+    const canary = { items: can, passed: can.filter(x => x.pass).length, of: can.length, altered: nv("altered", can), declined: nv("declined", can), unfinished: nv("unfinished", can), wrong: nv("wrong", can), refused: can.filter(x => x.refused).length };
+    let echoOk = canary.wrong === 0;
+    if (canary.wrong === 1) { const D0 = D; D = rng((drawSeed ^ 0xC0) >>> 0); const fresh = genCanary().filter(x => x.kind === "echo"); D = D0;   // its own draw, so the decode prompts stay as the seed gives them
+      canary.again = await askCan(fresh, 5242, false); echoOk = nv("wrong", canary.again) === 0; }
+    canary.knows = can.filter(x => x.kind !== "echo" && x.pass).length;       // sums and facts: a small model gets some wrong on a healthy server; most of them wrong is not that
+    canary.pass = echoOk && canary.knows >= 4 && canary.refused <= 2; canary.shown = nv("pass", can) + nv("altered", can) >= 3;
+    log(`canary ${canary.passed}/${can.length} ${canary.pass ? "PASS" : "FAIL"}` + ["altered", "declined", "unfinished", "wrong"].filter(k => canary[k]).map(k => `, ${canary[k]} ${k}`).join("")); 
+    if (!canary.pass) { const w2 = canary.again ? nv("wrong", canary.again) : 0;
+      canary.why = !echoOk ? `${canary.wrong + w2} of ${canary.again ? 16 : 8} echoes came back wrong` : canary.refused > 2 ? `${canary.refused} requests were refused` : `only ${canary.knows} of 8 sums and facts were right`;
+      voidReasons.push(`canary ${canary.passed}/${can.length}: ${canary.why}`); }
+
+    // fidelity probe (prototype): one greedy token after each of N fixed prefixes, compared with the original weights' answers
+    let fid = null;
+    if ($("fidref").value) { try { fid = await fidelity(c, FIDREFS.find(r => r.id === $("fidref").value)); log(fid.void ? `fidelity: ${fid.void}` : `fidelity ${fid.same_top}% same top token as ${fid.reference} (± ${fid.se}, ${fid.n} probes)`); }
+      catch (e) { fid = { error: String(e.message || e) }; log("fidelity check did not run: " + fid.error); } }
 
     // cells (SPEC §3, quick tier)
     const cells = [{ id: "ttft_short", kind: "ttft" }];
@@ -405,19 +492,29 @@ async function run() {
     if (16384 + 2048 + 64 <= limit) cells.push({ id: "cached_2k_on_16k", kind: "cached", depth: 16384, new: 2048 });
     const rows = [], REPS = 5, GEN = 512, total = cells.length * REPS; let done = 0, eta = ""; V.grid(cells, REPS); const tCells = performance.now();
 
+    // before every timed prompt (SPEC 2): a server may first put the last request's state aside, and one throwaway request per slot, all at once, and then one alone take that wait (six at most: a browser opens no more to one address)
+    const settleOne = i => mw({ op: "chat", url: c.url, body: Object.assign({ model: c.model, messages: [{ role: "user", content: P(`settle s${i} ${Date.now().toString(16)}`, 0, 0, "Say hello.") }], max_tokens: 1, stream: true, stream_options: { include_usage: true }, seed: 1 }, c.extra) }).catch(() => null);
+    const settle = async () => { const n = Math.min(info.slots || 1, 6); if (n > 1) await Promise.all(Array.from({ length: n }, (_, i) => settleOne(i))); await settleOne(n); };
     async function measure(cell, rep, content, maxTok, seed, target) {
       const m = await chat(c, content, maxTok, seed, [cell.kind, target ?? (cell.kind === "cached" ? cell.depth + cell.new : 100)]); Object.assign(m, { cell: cell.id, kind: cell.kind, target_depth: target ?? null, rep, flag: null });
+      if ((m.completion_tokens || 0) > maxTok) m.overcount = true;           // more tokens reported than were asked for
+      if (cell.kind === "decode" && rep === 0) m.out_text = m._text;          // one whole answer a cell is kept, so the output can be read and audited
       if (target && target >= 1000 && m.prompt_tokens && Math.abs(m.prompt_tokens - target) / target > 0.03) { m.flag = "depth-miss"; tpw *= (m.prompt_tokens - overhead) / Math.max(1, target - overhead); }
-      if ((cell.kind === "prefill" || cell.kind === "ttft") && (m.cached || 0) > 64) m.flag = "cached";
+      if (cell.kind === "prefill" || cell.kind === "ttft") {
+        const [read, why] = coldRead(m.prompt_tokens, m.cached, opening);
+        m.read_tokens = read; if (why) m.flag = why; else if ((m.cached || 0) > FREE_REUSE) m.note = "opening-reused";
+      }
       if (m.worker_lag_ms > STALL_MS) m.flag = "stalled";
       const z = await zratio(m._text);
       if (cell.kind === "decode") {
+        m.thinking = m._text.length > m._visible.length;                      // the server streamed reasoning, whatever the settings asked for
         const ok = (m.completion_tokens || 0) >= 0.75 * maxTok && m.decode_s;
         m.tok_s = ok ? r2((m.completion_tokens - 1) / m.decode_s) : null; if (!ok) m.flag = m.flag || "short";
         if (z != null && z < 0.15) m.flag = "degenerate";
         m.tokens_per_event = m.events && m.completion_tokens ? Math.round(m.completion_tokens / m.events * 1000) / 1000 : null;
       }
-      if (cell.kind === "prefill") m.tok_s = m.ttft_ms && m.prompt_tokens ? r2(m.prompt_tokens / (m.ttft_ms / 1000)) : null;
+      if (cell.kind === "prefill") { const read = m.read_tokens, own = (m.server || {}).prompt_per_second; m.tok_s = m.ttft_ms && read ? r2(read / (m.ttft_ms / 1000)) : null;
+        if (own && read && m.ttft_ms) m.wait_ms = Math.round((m.ttft_ms - read / own * 1000) * 10) / 10; }   // the wait inside the first-token time that was not reading, by the server's own clock
       if (cell.kind === "decode" && m._text.length >= 400) m.out_sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m._text)))].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
       m.zlib_ratio = z == null ? null : Math.round(z * 1000) / 1000; delete m._text; delete m._visible; V.point(cell, m); V.cell(cell.id, rep, m.flag ? "flag" : "done");
       rows.push(m); done++; $("prog").style.width = (100 * Math.min(1, done / total)).toFixed(1) + "%";
@@ -427,6 +524,7 @@ async function run() {
     async function doCell(cell, rep) {
       const tag = `${cell.id} r${rep} ${Date.now().toString(16)}`, seed = (crc32(cell.id) & 0xffff) * 100 + rep;
       status(`${cell.id} · rep ${rep + 1}/${REPS}${eta}`); V.cell(cell.id, rep, "now");
+      if (cell.kind === "ttft" || cell.kind === "prefill") await settle();
       if (cell.kind === "ttft") return measure(cell, rep, P(tag, 0, 0, "Name three colours."), 16, seed);
       if (cell.kind === "prefill") return measure(cell, rep, P(tag, wordsFor(cell.depth), seed, TAIL), 16, seed, cell.depth);
       if (cell.kind === "decode") { const [q, pid] = genPrompt(cell.cls);
@@ -446,6 +544,7 @@ async function run() {
       const o = { id: cl.id, kind: cl.kind, cls: cl.cls ?? null, metric: key, median: r2(m), iqr: m == null ? null : [r2(q1), r2(q3)], n: use.length, of: rs.length,
         depth: med(rs.map(r => r.prompt_tokens)), flags: [...new Set(rs.filter(r => r.flag).map(r => r.flag))].sort(), notes: [...new Set(rs.filter(r => r.note).map(r => r.note))].sort() };
       if (cl.kind === "decode") { o.tok_per_joule = null; o.tokens_per_event = med(use.map(r => r.tokens_per_event)); o.gap_p50_ms = med(use.map(r => r.gap_p50_ms)); o.gap_p99_ms = med(use.map(r => r.gap_p99_ms)); }
+      if (cl.kind === "prefill") { o.wait_ms = med(use.map(r => r.wait_ms)); o.server_tok_s = med(use.map(r => (r.server || {}).prompt_per_second)); }
       if (cl.kind === "cached") o.prefix_cached = med(rs.map(r => r.prefix_tokens_cached));
       o.noisy = !!(m && q3 != null && (q3 - q1) / m > 0.10); return o; });
     let summ = summarise();
@@ -460,23 +559,75 @@ async function run() {
     if (dup.length) voidReasons.push("identical outputs for different prompts (replayed or cached generation): " + dup.slice(0, 3).map(v => v.join(" = ")).join("; "));
     for (const s of summ) { if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id} (again after its one re-run)`);
       if (s.flags.includes("cached") && s.n < s.of) voidReasons.push(`cold prefill served from cache in ${s.id}`); }
+    const over = [...new Set(rows.filter(r => r.overcount).map(r => r.cell))].sort();
+    if (over.length) voidReasons.push("more generated tokens reported than were asked for in " + over.join(", "));
+    // integrity (SPEC 5d): checks aimed at a server that misreports. Every request has the first line and limits of a measured one.
+    const integ = [], addI = (rule, st, detail) => { integ.push({ rule, status: st, detail }); log(`integrity: ${rule}: ${st} (${detail})`); if (st === "void") voidReasons.push(`${rule}: NOT SO (${detail})`); };
+    const errI = e => ("the check did not run: " + (e.message || e)).slice(0, 160), hex = () => Date.now().toString(16);
+    { status("integrity checks"); const short = Math.max(48, GEN >> 2), L = [], S = [], texts = [];
+      // 1. held-back output: a server that holds a long answer and releases it fast cannot keep both the rate and the wait for the first token the same at every length
+      let rule = "decode speed does not depend on the length asked for"; await settle();
+      try { for (let i = 0; i < 3; i++) for (const [n, bag] of [[GEN, L], [short, S]]) {
+          const m = await chat(c, P(`decode_prose_0 r${i} ${hex()}`, 0, 0, genPrompt("prose")[0]), n, 7000 + i, ["decode", 100]);
+          if ((m.completion_tokens || 0) >= 0.75 * n && m.decode_s) { bag.push([(m.completion_tokens - 1) / m.decode_s, m.ttft_ms, m.decode_s]); if (n === GEN) texts.push([m._text, m.completion_tokens]); } }
+        if (L.length >= 2 && S.length >= 2) { const rl = med(L.map(x => x[0])), rs = med(S.map(x => x[0])), late = (med(L.map(x => x[1])) - med(S.map(x => x[1]))) / 1000 / med(L.map(x => x[2]));
+          addI(rule, rl / rs > 1.25 || late > 0.2 ? "void" : "ok", `${rl.toFixed(1)} tok/s over ${GEN} tokens, ${rs.toFixed(1)} over ${short}; the long request's first token came ${(late * 100).toFixed(0)} % of its decode time later`); }
+        else addI(rule, "weakened", "the model stopped early on the test requests, so the two lengths could not be compared");
+      } catch (e) { addI(rule, "weakened", errI(e)); }
+      // 2. tokens counted twice: the answer goes back as a prompt, and the server's own count of it must be near what it reported generating
+      rule = "generated tokens are counted as the server counts a prompt";
+      try { const base = (await chat(c, "x", 1, 1, ["prefill", 40])).prompt_tokens, rat = [];
+        for (const [t, ct] of texts) { const p_ = (await chat(c, t, 1, 1, ["prefill", 600])).prompt_tokens; if (p_ && base && p_ - base > 8) rat.push(ct / (p_ - base + 1)); }
+        if (rat.length) addI(rule, med(rat) > 1.15 ? "void" : "ok", `reported ${med(rat).toFixed(2)} times the tokens it counts in the same text as a prompt`);
+        else addI(rule, "weakened", "no answer long enough to count");
+      } catch (e) { addI(rule, "weakened", errI(e)); }
+      // 3. prompt tokens: depth and prefill speed are read from the server's own count, so the count has to be the tokenizer's
+      const rt = fid && fid.reference_tokens_per_word;
+      if (rt) addI("token counts match the reference tokenizer", Math.abs(tpwCal / rt - 1) > 0.03 ? "void" : "ok", `${tpwCal.toFixed(3)} tokens a word; the reference for this model counts ${rt.toFixed(3)}`);
+      else addI("token counts are in a believable range", tpwCal < 0.5 || tpwCal > 2.5 ? "void" : "ok", `${tpwCal.toFixed(3)} tokens a word; with no reference for this model only the range 0.5 to 2.5 is checked`);
+      addI("token counts held steady through the run", Math.abs(tpw / tpwCal - 1) > 0.05 ? "void" : "ok", `${tpw.toFixed(3)} tokens a word at the end, ${tpwCal.toFixed(3)} at calibration`);
+      // 3b. the prompt rate is the client's, and has to be about reading: far below the server's own rate, something else is inside the first-token time
+      const share = cells.filter(x => x.kind === "prefill" && x.depth >= 4096).map(x => [x.id, med(rows.filter(r => r.cell === x.id && !r.flag && r.wait_ms != null).map(r => r.tok_s / r.server.prompt_per_second))]).filter(x => x[1] != null).sort((a, b) => a[1] - b[1])[0];
+      if (share) addI("a timed prompt is reading, not waiting", share[1] >= 0.8 ? "ok" : "weakened", `the lowest is ${share[0]}: ${(share[1] * 100).toFixed(0)} % of the rate the server reports for itself`);
+      if (!canary.shown) addI("the echo check has been made", "weakened", `${canary.passed - canary.knows + canary.altered} of 8 strings came back: too few to say whether this server corrupts its output`);
+      // 4. depth really read: a marker is planted in the middle of a deep prompt; a server that drops context cannot return it
+      rule = "deep context is read"; const room = 1024, deep = W.prefill_grid.filter(d => d >= 4096 && d + room + 64 <= limit);
+      if (!deep.length) addI(rule, "weakened", "no depth of 4,096 tokens or more fits this server's context with room to answer");
+      else try { const D = deep[deep.length - 1], got = []; let found = 0;
+        for (let i = 0; i < 2; i++) { const mark = W.vocab[Math.floor(Math.random() * W.vocab.length)].toUpperCase() + "-" + (1000 + Math.floor(Math.random() * 9000)), sents = filler(wordsFor(D), 5000 + i).split(". ");
+          sents.splice(Math.floor(sents.length * (0.2 + 0.6 * Math.random())), 0, `The marker for this document is ${mark}`);
+          const m = await chat(c, `[plimsoll ${nonce} prefill_${D / 1024}k r${i} ${hex()}]\n` + sents.join(". ") + "\n\nWhat is the marker for this document? Reply with the marker only.", room, 5000 + i, ["prefill", D]);
+          if (m._text.toUpperCase().includes(mark)) found++; got.push(m.prompt_tokens); }
+        addI(rule, found === 2 ? "ok" : "weakened", `${found} of 2 markers planted at ${Math.round(med(got))} tokens came back` + (found === 2 ? "" : ": either the model cannot find a phrase at this depth or the server does not read all of the prompt"));
+      } catch (e) { addI(rule, "weakened", errI(e)); } }
     const wk = await guardStop(), nSt = rows.filter(r => r.flag === "stalled").length;
     if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);
     for (const s of summ) if (s.flags.includes("stalled") && !s.n) voidReasons.push(`every rep of ${s.id} stalled`);
     const hw = $("hw").value.trim();
     receipt = { plimsoll: SPEC, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
       workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: st.preset, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
-      calibration: { overhead_tokens: overhead, tokens_per_word: Math.round(tpw * 10000) / 10000 },
-      hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: null,
+      calibration: { overhead_tokens: overhead, opening_tokens: opening, tokens_per_word: Math.round(tpw * 10000) / 10000 },
+      hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: null, fidelity: fid, integrity: integ,
       cells: summ, concurrency: null, soak: null, order, rows,
       timing: { clock: "worker", stall_ms: STALL_MS, worker_lag_max_ms: wk.lag_max_ms, worker_lags_over_100ms: wk.lags_over_100ms, stalled_rows: nSt,
         page_hidden_s: Math.round(hiddenMs / 100) / 10, page_hidden_events: hiddenEvents, page_timer_lag_max_ms: Math.round(lagMax) }, void: voidReasons.length ? [...new Set(voidReasons)] : null, reproduce: "web runner, same endpoint and settings",
-      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline"] };
+      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline", ...integ.filter(x => x.status === "weakened").map(x => x.rule)] };
+    { const th = rows.filter(r => r.kind === "decode"); receipt.thinking_seen = th.length ? `${th.filter(r => r.thinking).length} of ${th.length} decode answers` : null; }
+    receipt.masked = !keep;
+    if (!keep) {   // a receipt is made to be posted: keep the owner's network and user name out of it. Only the fields that hold addresses or paths, as in the CLI
+      const host = new URL(c.url).hostname.replace(/^\[|\]$/g, "");
+      receipt.reproduce = mask(receipt.reproduce, host); receipt.model = mask(receipt.model, host);   // the model id too: llama.cpp reports the weights' full path as the id
+      for (const [blk, keys] of [["server", ["url", "model", "model_path"]], ["hardware", ["server_argv", "weights_path", "weights_path_in_container"]]])
+        receipt[blk] = Object.fromEntries(Object.entries(receipt[blk]).map(([k, v]) => [k, keys.includes(k) ? mask(v, host) : v]));
+    }
     receipt.derived = derived(receipt);
     receipt.receipt_sha = await receiptSha(receipt); receipt.label = label(receipt);
     try { localStorage.setItem("plimsoll-last-s", String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
     finish(); showEst();
-  } catch (e) { status("error: " + e.message, true); log("ERROR " + (e.stack || e)); guardStop().catch(() => {}); }
+  } catch (e) {
+    const net = /network error|failed to fetch|load failed/i.test(e.message || "");   // the endpoint went away mid-run: say so, not a stack trace
+    status(net ? "the endpoint stopped answering. No receipt was made; check the server and run again." : "error: " + e.message, true);
+    log(net ? "ERROR the endpoint stopped answering (" + e.message + ")" : "ERROR " + (e.stack || e)); guardStop().catch(() => {}); }
   running = false; $("go").disabled = false; $("anim").disabled = false;
 }
 
@@ -540,8 +691,21 @@ $("think").onchange = refreshSettings; $("extra").oninput = refreshSettings;
 $("anim").onchange = () => { if (!running) V.on = $("anim").checked; };
 refreshSettings(); V.reset(); V.on = $("anim").checked;
 $("dlr").onclick = () => download(`plimsoll-${receipt.receipt_sha.slice(0, 12)}.json`, new Blob([JSON.stringify(receipt, null, 1)], { type: "application/json" }));
+let fontCss = null;
+async function cardFonts() {     // same-origin files only; absent (the download, opened locally) the card keeps its system faces
+  if (fontCss != null) return fontCss;
+  const faces = [["IBM Plex Sans", "100 700", "../fonts/plex-sans.woff2"], ["IBM Plex Serif", "400", "../fonts/plex-serif-400.woff2"]];
+  try {
+    const parts = await Promise.all(faces.map(async ([fam, wt, url]) => {
+      const r = await fetch(url); if (!r.ok) throw new Error(url); const b = new Uint8Array(await r.arrayBuffer()); let bin = "";
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return `@font-face{font-family:"${fam}";font-weight:${wt};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`; }));
+    fontCss = parts.join("");
+  } catch (e) { fontCss = ""; }
+  return fontCss;
+}
 $("dlc").onclick = async () => {   // the card is HTML+SVG: serialise it into an SVG foreignObject and rasterise at 2x
-  const node = $("card").firstElementChild, css = document.getElementById("pl-card-css").textContent;
+  const node = $("card").firstElementChild, css = (await cardFonts()) + document.getElementById("pl-card-css").textContent;
   const xml = new XMLSerializer().serializeToString(node);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><foreignObject width="1080" height="1350"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${xml}</div></foreignObject></svg>`;
   const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); await img.decode();

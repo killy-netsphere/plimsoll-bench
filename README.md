@@ -1,10 +1,13 @@
 # Plimsoll Bench — a decode/prefill speed standard for LLM serving
 
-Version 0.1, draft, open for testing. Site and browser runner: https://plimsollbench.com/
+Version 0.2, draft, open for testing. Site and browser runner: https://plimsollbench.com/
 Questions, broken runs and anything that confused you: open an issue here, or write to hello@netsphere.com.ai.
 
 A Plimsoll line is the mark on a ship's hull that shows how deep it may sit. This one shows how fast a model serves as
 its context fills, with the same rules for everyone and a receipt anyone can check.
+
+Plimsoll is a way to measure and a receipt format. It is not a leaderboard: it does not collect, host or rank results.
+Post your label and card wherever you already share numbers, with the receipt beside them.
 
 "142 tokens a second" means little on its own. At what context depth? Counted how? With the answer cached? Was the
 output even right? Plimsoll fixes those choices, measures from the client side of any OpenAI-compatible endpoint, and
@@ -13,10 +16,12 @@ writes down everything needed to check the number afterwards.
 ## What you get from one run
 
 - **A label** to paste:
-  `Plimsoll 0.1 · decode 132 @0 / 113 @16.4K · prefill 5.4K @32.6K · agent turn 9.3 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B-it-Q4_0 · canary 16/16 · #7043f0`
+  `Plimsoll 0.2 · decode 72 @0 / 61 @65.2K · prefill 2.7K @32.6K · agent turn 15.9 s · RTX 5070 · llama.cpp b12977-1579b0254 · gemma-4-12b-it-qat-q4_0.gguf · canary 16/16 · #c0a420`
 - **A card** (1080×1350 PNG) to post.
 - **A receipt** (JSON, hashed) that anyone can re-check: `plimsoll.py verify receipt.json` recomputes every reading from
-  the raw rows and refuses an edited file.
+  the raw rows and checks the file against its own hash, so a number changed by hand is caught. (The hash has no key: it
+  cannot show that the run took place, or stop a careful forgery. Only repeating the run does, and the receipt carries the
+  command. A browser version of the same check is at https://plimsollbench.com/verify/.)
 
 ## Run it
 
@@ -43,44 +48,51 @@ A receipt is made to be posted, so network addresses and home-folder user names 
 ## The rules, in one breath
 
 Depth is **tokens in the context, read back from the server**, never a nominal figure. Prefill is cold, proven
-uncached on every rep. Decode is timed over the decode phase only, in four content classes (speculative decoding
-speed depends on the text), drawn fresh for every run from a public pool by a seed nobody knows beforehand. Five reps,
+uncached on every rep, and a throwaway request goes first, so that the server's housekeeping after the last one is not
+timed as reading. Decode is timed over the decode phase only, in four content classes (speculative decoding speed
+depends on the text), drawn fresh for every run from a public pool by a seed nobody knows beforehand. Five reps,
 median, interquartile range, cells in shuffled order. **Every run carries a correctness canary**: a server that answers
-wrong, loops, or corrupts under batching gets a receipt stamped **VOID**, and the card says so. **Cheating is VOID
-too**: identical outputs for different prompts (replay), and decode faster than the memory can be read (bandwidth ÷
-active weight bytes, from the weights' own headers) with no drafter or declared speculation to explain it. Declared
-speculation above that ceiling stays valid but is printed on the card and the label. Full definitions:
+wrong, loops, or corrupts under batching gets a receipt stamped **VOID**, and the card says so. **Engine-side shortcuts
+are VOID too**: identical outputs for different prompts (replay), and decode faster than the memory can be read
+(bandwidth ÷ active weight bytes, from the weights' own headers) with no drafter or declared speculation to explain it.
+Declared speculation above that ceiling stays valid but is printed on the card and the label. Full definitions:
 [SPEC.md](SPEC.md).
 
 ## What it has been run on
 
-Receipts for every row are in [results/](results/), each made by the CLI in this repository on the machine named, and
-re-verified by CI on every change.
+One model file on eight cards: Gemma 4 12B (Q4_0, 7.0 GB) with llama.cpp b12977, thinking off, measured from 21 to 23
+December 2026. Each number is the middle one of three full runs.
 
-| GPU | engine | model (weights) | tier | decode tok/s @0 | decode, deepest | prefill tok/s, deepest | first token | of memory ceiling | canary | receipt |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 2× RTX PRO 6000 Blackwell Workstation Edition | llama.cpp b12627-225a5345b | qwen3.8-27b-q5km (Q5_K) | full | 69 | 58 @65.4K | 6.1K @65.4K | 115 ms | 0.36× | 16/16 | [#6549cc](results/pro6000x2-llamacpp-qwen38-27b-q5km-layersplit.json) |
-| GB10 | vllm 0.1.dev21830+g8244d1c44.d20261102 | qwen3.8-flash-next (mixed precision) | full | 35 | 35 @65.7K | 2.3K @131.2K | 312 ms | 0.92× | 16/16 | [#af2013](results/spark-gb10-vllm-qwen38-flash-next.json) |
-| H200 NVL | sglang 0.0.0.dev0+qwen38.27b.g561c8f3 | qwen3.8-27b (BF16, FP8 at load) | full | 191 | 167 @65.5K | 4.9K @131.2K | 25 ms | 1.34× | 16/16 | [#f50f06](results/h200-sglang-qwen38-27b-fp8-dflash.json) |
-| RTX 3090 | llama.cpp b10133-ff067f76d | qwen3.8-27b (Q4_K) | full | 41 | 35 @32.6K | 1.1K @32.6K | 343 ms | 0.72× | 16/16 | [#1b77a5](results/rtx3090-llamacpp-qwen38-27b-q4km.json) |
-| RTX 5070 | llama.cpp b10794-f9f09f02c | gemma-4-E4B-it-Q4_0.gguf (Q4_0) | full | 125 | 99 @32.6K | 5.2K @32.6K | 82 ms | 0.57× | 16/16 | [#cadb1d](results/rtx5070-llamacpp-gemma4-e4b-q4_0-windows.json) |
-| RTX 5080 | llama.cpp b1-c7fc509 | gemma-4-12b (Q4_0) | full | 96 | 85 @32.6K | 4.3K @32.6K | 89 ms | 0.69× | 16/16 | [#8850e1](results/rtx5080-llamacpp-gemma4-12b-q4_0.json) |
-| RTX 5090 | ingine | inkling-2-mini (NVFP4) | full | 412 | 342 @65.6K | 9.1K @131.1K | 35 ms | 1.01× | 16/16 | [#dffa09](results/rtx5090-ingine-inkling2-mini-nvfp4.json) |
-| RTX PRO 4500 Blackwell Server Edition | llama.cpp b0-unknown | qwen38 (Q5_K) | full | 35 | 29 @65.4K | 1.1K @65.4K | 328 ms | 0.82× | 16/16 | [#fb52bd](results/pro4500-llamacpp-qwen38-27b-q5km.json) |
-| RTX PRO 6000 Blackwell Workstation Edition | sglang 0.0.0.dev1+inkling2 | inkling2-mini (NVFP4) | full | 209 | 180 @65.6K | 13.6K @131.1K | 44 ms | 0.58× | 16/16 | [#a45418](results/pro6000-sglang-inkling2-mini-nvfp4.json) |
+| GPU | decode tok/s, empty context | at 16K | at 32K | prefill tok/s at 32K | first token |
+|---|---|---|---|---|---|
+| RTX 5070 | 72 | 67 | 65 | 2.7K | 59 ms |
+| RTX 5080 | 103 | 95 | 92 | 4.6K | 38 ms |
+| RTX 3090 | 89 | 83 | 80 | 2.7K | 51 ms |
+| RTX 5090 | 161 | 150 | 145 | 7.7K | 31 ms |
+| RTX PRO 4500 Blackwell | 87 | 80 | 78 | 3.3K | 48 ms |
+| RTX PRO 6000 Blackwell | 158 | 148 | 145 | 8.6K | 26 ms |
+| DGX Spark | 31 | 29 | 28 | 1.8K | 93 ms |
+| H200 NVL | 163 | 156 | 153 | 5.0K | 34 ms |
 
-Repeat runs, the browser runner's receipts, run-to-run spread and the three cases where the first rules voided a healthy
-server are in [results/README.md](results/README.md).
+The RTX 5070 was also drawing a Windows desktop; the other machines run Linux. The H200 used the CUDA 12.8 variant of
+the same build.
+
+The receipts behind these rows, and those of 14 more model files, are on the site: https://plimsollbench.com/baseline/.
+[results/](results/) here holds the lab's receipts of version 0.1. Their decode speeds compare with version 0.2, their
+prefill speeds do not; the [changelog](https://plimsollbench.com/changelog/) says why.
 
 Not yet run by anyone we know of: a real AMD Radeon card (the AMD reader is written from the kernel's documentation and
 is tested here only against a copy of the driver's file layout), Apple Silicon, Intel Arc, Ollama, LM Studio, and Safari
 for the browser runner. A receipt from any of these, working or broken, is the most useful thing you can send.
 
-## Send a receipt
+## Where receipts go
 
-Open a pull request that adds your receipt to `results/` (any file name ending in `.json`), or attach it to an issue.
-CI runs `plimsoll.py verify` on it: the hash, every reading recomputed from the raw rows, the speed ceiling re-graded.
-A receipt is self-reported until someone else reproduces it; the file carries the command to do that.
+Wherever you already post numbers. `results/` is not a submission queue: it holds the lab's reference receipts of
+version 0.1 and the ones the tool is tested against, and CI runs `plimsoll.py verify` on each (the hash, every reading
+recomputed from the raw rows, the speed ceiling graded again).
+
+While 0.x is a draft, a receipt that shows a problem is welcome: attach it to an issue. A VOID on an engine you trust is
+the most useful kind. A receipt is self-reported until someone else reproduces it; the file carries the command to do that.
 
 ## Tests
 
@@ -88,22 +100,24 @@ A receipt is self-reported until someone else reproduces it; the file carries th
 python -m unittest discover -s tests -v
 ```
 
-No GPU, no model, no network: about half a minute. A whole run goes against `tests/stand_in_engine.py`; the verifier
-is shown an edited receipt and a forged one; a replaying server, a wrong-answering server and a server that serves
-"cold" prefill from cache are each shown to end in VOID; the weight-header readers are checked on files built in the
-test; the speed ceiling's grades are checked one by one.
+No GPU, no model, no network: about four minutes. A whole run goes against `tests/stand_in_engine.py`; the verifier is
+shown an edited receipt and a forged one; a replaying server, a wrong-answering server, a server that serves "cold"
+prefill from cache, one that holds its output back and one that misreports its token counts are each shown to end in
+VOID; a model that only rewrites the canary's strings a little is shown not to; the weight-header readers are checked on
+files built in the test; the speed ceiling's grades are checked one by one.
 
 ## Files
 
 | file | what |
 |---|---|
-| `SPEC.md` | the standard, v0.1 draft |
-| `plimsoll.py` | the reference CLI: `run`, `verify`, `card`, `doctor`, `workload` |
+| `SPEC.md` | the standard, v0.2 draft |
+| `plimsoll.py` | the reference CLI: `run`, `verify`, `card`, `doctor`, `table`, `workload`, `fidelity` |
 | `card/card.js` | the card renderer, shared by the CLI and the browser runner |
 | `web/index.html`, `web/worker.js` | the browser runner (quick tier) and its measuring worker |
 | `web/workload.json` | the public prompt and canary pool, exported by `plimsoll.py workload` |
+| `fidelity/` | text and cut points for `plimsoll.py fidelity`, a prototype: does a server pick the same next token as the original weights? |
 | `tests/` | the tests, the stand-in engine, and `mock_engine.py`, a proxy that makes a real engine look odd or dishonest |
-| `results/` | receipts |
+| `results/` | receipts of version 0.1 |
 
 The card's PNG needs Chrome, Edge or Chromium on the machine (or `PLIMSOLL_BROWSER=/path/to/browser`); without one the
 card is still written as an HTML file. Hardware and energy readings come from `nvidia-smi` on NVIDIA and from the
@@ -111,6 +125,6 @@ card is still written as an HTML file. Hardware and energy readings come from `n
 for the speed ceiling, no energy reading. The browser runner cannot read hardware, sample power, or run more than about
 six streams at once, so those stay CLI-only.
 
-## Licence
+## License
 
 MIT. The standard itself (SPEC.md) may be implemented by anyone.

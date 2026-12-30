@@ -1,10 +1,13 @@
-# Plimsoll v0.1 — a decode/prefill speed standard for LLM serving
+# Plimsoll v0.2 — a decode/prefill speed standard for LLM serving
 
-Status: DRAFT, 2026-12-10, open for testing. Terms follow the IETF LLM-benchmarking drafts where they fit
+Status: DRAFT, v0.2 of 2026-12-22 (v0.1: 2026-12-10), open for testing. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
 (draft-gaikwad-llm-benchmarking-terminology); this spec covers what those leave open for single-box serving.
 
 **Design rule: the tool enforces the standard.** A run that breaks a rule is not reported with a caveat; its
 receipt is stamped `VOID` with the reason, and the card says so.
+
+**What Plimsoll is.** A way to measure and a receipt format. It does not collect, host or rank results (§9), and it is
+not a quality benchmark: the canary (§5) only checks that the server produces right tokens while it is being timed.
 
 ## 1. What is measured
 
@@ -16,7 +19,7 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
 |---|---|
 | **Depth** | Tokens in the context when the measurement is taken: the request's `usage.prompt_tokens` (chat template included), read back from the server. Never a nominal or word-count figure. |
 | **TTFT** | Request sent → first streamed delta carrying `content` **or** `reasoning_content`. |
-| **Prefill rate** | `prompt_tokens / TTFT`, on a cold (uncached) prompt. |
+| **Prefill rate** | `prompt_tokens / TTFT`, on a cold (uncached) prompt. Tokens the server says it reused (a chat format's own opening, §2) are left out: `(prompt_tokens − reused) / TTFT`. |
 | **Decode rate** | `(completion_tokens − 1) / (t_last_delta − t_first_delta)`. Decode phase only; TTFT is excluded. |
 | **Event gap** | Time between consecutive streamed deltas; reported as p50/p99 with `tokens_per_event` (speculative engines emit bursts). |
 | **Cached prefill** | TTFT of a request whose first P tokens repeat the previous request (a warm prefix) plus N new tokens. Reported as its own cell, never mixed with cold prefill. |
@@ -29,7 +32,22 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
   not move non-speculative prefill or decode; it is chosen so no prefix cache can serve it.
 - **Every request opens with a unique nonce line.** The server's cached-token count (`timings.cache_n` or
   `usage.prompt_tokens_details.cached_tokens`) is read back on every rep; a cold-prefill rep with more than 64
-  cached tokens is **void**.
+  cached tokens is **void**, with one exception.
+- **The exception: a chat format's own opening.** Some models put the same block of text in front of every request,
+  before anything the user wrote, and a server reuses it honestly each time. Calibration sends the same short request
+  twice under two different nonce lines and reads how many tokens the second one reused; that is the opening
+  (`calibration.opening_tokens`). A cold rep may reuse up to that many tokens (or 64, if that is more).
+- **Reused tokens are never counted as read**, however few: a prefill rate is the tokens the card read (`read_tokens` in
+  the row) over TTFT, so reuse cannot raise it. TTFT is a wait, not a rate, and is reported as measured.
+- **A throwaway request goes before every timed prompt.** Before some servers read a new prompt they first put the
+  last request's state aside (llama.cpp copies it to system memory, `--cache-ram`), and the longer that request was, the
+  longer this takes: up to 2.4 s in the lab, on a card that reads the next 4K prompt in 0.3 s. With cells in shuffled
+  order that wait landed in whichever prompt came next. So each `ttft` and `prefill` rep, each concurrency level and the
+  first check of §5d follow short requests that take the wait: on a server with several slots one for each, sent all at once
+  (`total_slots` where the server states it, at most 16; six in a browser), and then in every case one alone. Its own time is not a reading.
+- **What is left of that wait is in the receipt.** Where the server reports its own reading speed, each prefill row carries
+  `wait_ms`: TTFT minus the time the server says it spent reading. If at any depth from 4K up the client's rate is
+  under 80 % of the server's, the receipt lists "a timed prompt is reading, not waiting" as weakened.
 - **Depth targeting**: two probe requests per run (an empty context and a 3,000-word one) measure tokens-per-word
   for *this* tokenizer and chat template; no engine-specific `/tokenize` is needed. Every rep's depth is read back
   from `usage.prompt_tokens`; a rep outside ±3 % of its target is flagged `depth-miss` and not used. The receipt
@@ -41,9 +59,24 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
   before the run. Speculative decoding speed depends on the text being generated; a decode number without its
   class is incomplete.
 - **The canary is drawn the same way**: 8 random echo strings, 4 random arithmetic items, 4 facts from a pool of 24.
-  The echo strings are built from ordinary words, numbers and made-up words, never from something that looks like a
-  password or a key: a model that refuses to repeat a "secret" would void a healthy server (seen once, on generators
-  version gen-2; fixed in gen-3).
+  The echo strings are built from ordinary words and numbers only, never from something that looks like a password,
+  a key or an unknown word: a model that refuses to repeat a "secret", or a made-up word it takes for an insult, would
+  void a healthy server (a password-like string was refused on generators version gen-2; made-up words were refused
+  by two models on gen-3; both are gone in gen-4).
+- **A model's habit is not a server's fault.** The canary is there to catch output the *server* corrupted. In the lab
+  healthy servers failed it because of what the model does with such a request, so each echo gets one of five verdicts:
+
+| Verdict | The answer | Counts against the server |
+|---|---|---|
+| `pass` | contains the string | no |
+| `altered` | the same words in the same order, with other capitals or punctuation, or without the number at the end | no |
+| `declined` | a sentence in plain words instead of the string ("I can't repeat that exactly") | no |
+| `unfinished` | nothing yet when the token limit was reached: still thinking | no |
+| `wrong` | anything else: empty, looping, a word changed, lost or moved, stray characters, another request's string | **yes** |
+
+The counts of all five are in the receipt, and so is whether the server streamed any thinking (`thinking_seen`), since some models think whatever the request asks for. Fewer than 3 echoes back (`pass` or `altered`) says nothing either way, and
+the receipt lists "the echo check has been made" as weakened.
+
 - The pool and generators are hashed into the receipt (`workload_sha`, `gen_version`). A changed pool is a new spec
   version.
 
@@ -89,13 +122,15 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
 A speed number from a body producing wrong tokens is not a speed number.
 
 1. **Canary**: 16 questions drawn per run (§2), run with the run's own sampling settings: 8 exact-echo items (a
-   kernel that corrupts tokens fails these first), 4 arithmetic, 4 one-word facts. **Pass = every echo item and at
-   least 14 of 16.**
+   kernel that corrupts tokens fails these first), 4 arithmetic, 4 one-word facts. **One `wrong` echo** (§2) can be a
+   slip of the model, so it is followed by 8 fresh strings, and a second wrong one fails the canary; **two `wrong` echoes**
+   fail it at once. Sums and facts are the model's knowledge, and small models get some wrong on a healthy
+   server: fewer than 4 of the 8 right fails the canary.
 2. **Degeneration check on every decode output**: `zlib` compression ratio of the generated text (content +
    reasoning). Ratio < 0.15 on ≥ 400 characters = a loop or garbage → rep flagged `degenerate`.
 3. Full tier: the 8 echo items are also sent **all at once**, after the concurrency curve (some engines corrupt only
    under batching). A request the server turns away with an HTTP error (a single-stream engine answering
-   "busy") is counted apart as *refused*: only an answer that comes back wrong fails. If every concurrent request is
+   "busy") is counted apart as *refused*: only answers that come back `wrong` fail, by the same rule as above. If every concurrent request is
    refused, the check is listed as weakened, not passed.
 
 A cell with a degenerate rep is run again once, in full, and its rows carry a note saying so (a small model at
@@ -151,9 +186,31 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
 - **Correctness**: the canary and the degeneration check catch an engine whose draft tokens are accepted without
   real verification once its output goes wrong.
 
+## 5d. A server that misreports (draft, 2026-12-14: in the runners, not yet in a published generation)
+
+§5c keeps a server from replaying or caching. These checks are for one that reports numbers that are not so. Each
+request carries the first line and token limit of a measured request, so a server cannot behave for the check alone.
+
+| Check | How | If it fails |
+|---|---|---|
+| Output held back, then released fast | three answers at the full length and three at a quarter of it: the rate must not differ by more than 1.25×, and the long answer's first token must not come later by more than 20 % of its decode time | `VOID` |
+| Fewer tokens generated than reported | a row reporting more tokens than were asked for; and three answers sent back as prompts, where the server's own count must be within 1.15× of what it reported generating | `VOID` |
+| Prompt tokens over-counted | tokens per filler word must match the model's reference within 3 % where one is published (`fidelity/refs/`), and otherwise lie between 0.5 and 2.5; the figure at the end of the run must be within 5 % of calibration | `VOID` |
+| A wait inside the timed prompt | the client's prefill rate against the server's own at every depth from 4K up (§2) | *weakened* under 80 % |
+| Context dropped | two markers planted in the middle of a prompt at the deepest prefill depth with room to answer must both come back | *weakened* ("deep context is read"): a small model can fail this honestly |
+| A front end on the port (CLI, loopback) | the process listening on the port holds no GPU memory while another does | *weakened* ("the port is the serving process") |
+
+One whole answer per decode cell is kept in the receipt (`out_text`), so anyone can read what was generated.
+
+What these do not stop, and nothing in a client can: a second, smaller model answering the timed requests while the
+named one answers the checks (the bandwidth ceiling catches it on the CLI unless speculation is declared; the
+tokenizer check catches it when the two models count tokens differently); a server with no model at all on a remote
+or browser run, where there are no weights to read; the fidelity probe answered from its published reference; and a
+receipt written or edited by hand and hashed again (§8b). The answer to all four is a second party repeating the run.
+
 ## 6. Conditions that void a receipt
 
-Canary fail · a degenerate rep (after its one re-run) · a cold-prefill rep served from cache (after its one re-run) · identical outputs for
+Canary fail (§5) · a degenerate rep (after its one re-run) · a cold-prefill rep served from cache beyond the chat format's own opening (§2) · identical outputs for
 different prompts · a decode cell above 16× the bandwidth roofline · the web runner's measuring worker stalled in more than 10% of
 requests (or in every rep of a cell) · the request settings changed mid-run. A
 *blocked* doctor result produces no receipt at all. VOID receipts are kept and published as VOID;
@@ -202,15 +259,36 @@ window, not the animation, slows short prompts on a GPU that also drives the scr
 lower in front, animation on or off (on/off 0.98 over 3 pairs). Safari is untested.)
 
 **The label** (one line, for posts):
-`Plimsoll 0.1 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
+`Plimsoll 0.2 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
 
-## 9. Results
+## 8b. What a receipt shows, and what it does not
 
-Receipts are submitted by pull request to the `results/` folder of the public repository
-(https://github.com/killy-netsphere/plimsoll-bench). CI runs `plimsoll.py verify` on every receipt there: it checks
-the hash, recomputes every reading from the rep rows and re-grades the bandwidth ceiling. Review is the trust layer: a receipt
-is self-reported until someone reproduces it with the embedded command.
+A receipt is self-reported. `plimsoll.py verify`, and the verify page on the site, check that the file matches the hash
+written into it and that every reading follows from its own raw rows; where the bandwidth ceiling was checked, it is
+graded again. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
 
-## 10. Out of scope for v0.1
+It does not show that the run took place on the hardware named. The hash is not a signature, the seed is drawn on the
+machine that runs the bench, and someone who controls that machine can write a file that is consistent with itself, or
+edit one and hash it again. The
+answer to that is reproduction: every receipt carries the command that repeats it, and until someone has run that command
+a number is a claim with its working shown.
+
+The rules of §5c are aimed at the engine, not at the person running the bench. They keep a server from answering from a
+store, replaying output or passing the memory ceiling unexplained while an honest client measures it.
+
+## 9. Where results go
+
+Plimsoll does not collect, host or rank results. Post the label and the card wherever numbers are already shared, and
+attach or link the receipt so that a reader can check it.
+
+The `results/` folder of the public repository (https://github.com/killy-netsphere/plimsoll-bench) is not a submission
+queue. It holds the lab's reference receipts of version 0.1 (those of version 0.2 are on the site, linked from its Baseline page) and the receipts the tool is tested against, valid
+and VOID. CI runs `plimsoll.py verify` on every one: the hash, every reading recomputed from the rep rows, the bandwidth
+ceiling graded again.
+
+While 0.x is a draft, a receipt that shows a problem (a VOID on an engine you trust, a rule that misfires) is welcome as
+an issue on that repository.
+
+## 10. Out of scope for v0.2
 
 Multi-node serving; quality scoring beyond the canary; cost per token; non-OpenAI-compatible APIs.
