@@ -419,7 +419,7 @@ class Small(unittest.TestCase):
 class Published(unittest.TestCase):
     def test_every_receipt_in_results_verifies(self):
         for p in sorted(glob.glob(os.path.join(ROOT, "results", "**", "*.json"), recursive=True)):
-            if os.path.basename(p) in ("tier.json", "quants.json"): continue   # recipes and summaries, not receipts
+            if os.path.basename(p) == "tier.json": continue   # recipes, not receipts
             with self.subTest(receipt=os.path.relpath(p, ROOT)): self.assertTrue(quiet(P.verify, p)[0])
 
 
