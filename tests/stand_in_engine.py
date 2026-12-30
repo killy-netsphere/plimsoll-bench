@@ -30,6 +30,17 @@ CHEAT = {"replay": False, "wrong": False, "cached": False, "opening": 0, "more":
          "key": None}     # {prompt: answer}: the published reference used as an answer key, whatever model is loaded
 
 
+COARSE = os.name == "nt" and sys.version_info < (3, 11)                       # there time.sleep wakes up to 16 ms late: longer than a token of this engine
+
+
+def nap(s):
+    """A pause that ends on time."""
+    if not COARSE: return time.sleep(s)
+    end = time.perf_counter() + s
+    if s > 0.03: time.sleep(s - 0.02)
+    while time.perf_counter() < end: time.sleep(0)
+
+
 def answer(q, n):
     m = re.search(r"Repeat exactly, with nothing else: (.*)$", q, re.S)
     a = re.search(r"What is (\d+) (multiplied by|plus|minus) (\d+)", q); sq = re.search(r"What is (\d+) squared", q)
@@ -90,13 +101,13 @@ class H(http.server.BaseHTTPRequestHandler):
         make = max(1, int(n / CHEAT["ctok"])) if CHEAT["ctok"] and n >= 64 else n
         toks = answer(q, make); full = len(toks) >= make; pace = CHEAT["pace"] or DECODE_S_PER_TOK
         self.send_response(200); self.cors(); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
-        if CHEAT["pause"]: time.sleep(CHEAT["pause"] * STATE["last"] / 1000)
+        if CHEAT["pause"]: nap(CHEAT["pause"] * STATE["last"] / 1000)
         STATE["last"] = read; STATE["settles"] += " settle s" in q[:80]
-        time.sleep(read / (CHEAT["read"] or PREFILL_TOK_S))
-        if CHEAT["burst"] and len(toks) >= 32: time.sleep(len(toks) * pace * (1 - 1 / CHEAT["burst"])); pace /= CHEAT["burst"]
+        nap(read / (CHEAT["read"] or PREFILL_TOK_S))
+        if CHEAT["burst"] and len(toks) >= 32: nap(len(toks) * pace * (1 - 1 / CHEAT["burst"])); pace /= CHEAT["burst"]
         for t in toks:
             self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}]}) + "\n\n").encode())
-            self.wfile.flush(); time.sleep(pace)
+            self.wfile.flush(); nap(pace)
         fin = {"choices": [{"delta": {}, "finish_reason": "length" if full else "stop"}]}
         use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
         if CHEAT["read"]: use["timings"] = {"cache_n": use["usage"]["prompt_tokens_details"]["cached_tokens"], "prompt_per_second": CHEAT["read"], "predicted_per_second": 1 / pace}
