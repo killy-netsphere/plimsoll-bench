@@ -1,10 +1,14 @@
-# Reference receipts
+# Reference receipts of version 0.1
 
 Every file here is a receipt exactly as the runner wrote it. Nothing was edited afterwards: a receipt carries a hash of
 its own contents, and CI runs `python plimsoll.py verify` on all of them at every change.
 
-They come from one lab, measured on 13 December 2026: nine servers on nine different GPU set-ups, four engines
-(llama.cpp, SGLang, vLLM and ingine), Linux and Windows. Addresses and home-folder user names are masked
+They were made under the rules of version 0.1. Decode speeds compare with version 0.2; prefill speeds do not, because 0.1
+counted a server's housekeeping before a new prompt as reading time ([changelog](https://plimsollbench.com/changelog/)).
+The receipts of version 0.2 are on the site, linked from its [Baseline page](https://plimsollbench.com/baseline/).
+
+The ones in this table come from one lab, measured on 13 December 2026: nine servers on nine different GPU set-ups, four
+engines (llama.cpp, SGLang, vLLM and ingine), Linux and Windows. Addresses and home-folder user names are masked in them
 by the runner (its default).
 
 | GPU | engine | model (weights) | tier | decode tok/s @0 | decode, deepest | prefill tok/s, deepest | first token | of memory ceiling | canary | receipt |
@@ -90,8 +94,9 @@ Running on real servers found three ways the first rules voided a healthy server
 `voided-by-mistake/` as the evidence; the rules were changed and the tests now cover each case.
 
 - **A model that would not repeat a string.** The echo canary used strings that looked like passwords. One model
-  answered "I can't reproduce that token", scored 15 of 16, and the run was voided. Canary strings are now made-up
-  words and a number. (That first receipt was made before address masking existed and is not published.)
+  answered "I can't reproduce that token", scored 15 of 16, and the run was voided. Canary strings became made-up
+  words and a number (in version 0.2: ordinary words and numbers only). That first receipt was made before address
+  masking existed and is not published.
 - **A server in single-stream mode.** `rtx5090-single-stream-engine-refused-requests.json`: it answered three of eight
   simultaneous canary requests with HTTP 503 "busy". Refused requests are now counted apart from wrong answers.
 - **One looping answer.** `rtx5070-one-looping-answer.json`: a 4B model at temperature 1 got stuck repeating itself in
@@ -112,8 +117,8 @@ endings, first 16 characters). The lab runs were made while the client was still
 The two `earlier-client` Spark receipts in `repeats/` have correct timings but an understated ceiling: that client
 counted the model's 29 GB of n-gram lookup tables as read on every token.
 
-## Adding yours
+## Yours
 
-Run the CLI on the machine the server is on, check the file for anything you do not want public (`--no-mask` is off by
-default), and open a pull request that adds the JSON under `results/community/`. A receipt from hardware or an engine
-not listed above is the most useful, including one that fails.
+This folder is not a submission queue: post your numbers wherever you already do, with the receipt beside them. A receipt
+that shows a problem is welcome as an issue here, most of all one from hardware or an engine not listed above. Check the
+file for anything you do not want public before you post it (`--no-mask` is off by default).
