@@ -289,9 +289,9 @@ class Cheats(unittest.TestCase):
     # ---- a server that puts its last state aside before it reads (SPEC 2): the wait must not land in the next prompt's time
     def _rate(self, rec, cell): c = next(c for c in rec["cells"] if c["id"] == cell); return c["median"], c["wait_ms"], c["server_tok_s"]
     def test_the_pause_after_a_long_request_is_not_in_a_prompt_rate(self):
-        with tempfile.TemporaryDirectory() as tmp, Engine(pause=0.02, read=50000) as url: _, rec = run(url, tmp)
-        self.assertIsNone(rec["void"]); got, wait, own = self._rate(rec, "prefill_4k")       # 0.02 s per 1,000 tokens: 0.6 s after a 32K request, against 0.08 s to read 4K
-        self.assertEqual(own, 50000); self.assertGreater(got, 0.8 * own); self.assertLess(wait, 25)
+        with tempfile.TemporaryDirectory() as tmp, Engine(pause=0.05, read=20000) as url: _, rec = run(url, tmp)
+        self.assertIsNone(rec["void"]); got, wait, own = self._rate(rec, "prefill_4k")       # 0.05 s per 1,000 tokens: 1.6 s after a 32K request, against 0.2 s to read 4K. A shared computer that is 20 ms late does not matter then
+        self.assertEqual(own, 20000); self.assertGreater(got, 0.8 * own); self.assertLess(wait, 50)
         self.assertEqual([c["status"] for c in rec["integrity"] if "reading, not waiting" in c["rule"]], ["ok"])
     def test_a_wait_the_throwaway_request_does_not_take_is_reported(self):
         class Slow(P.Run):
