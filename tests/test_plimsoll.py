@@ -121,7 +121,7 @@ class WholeRun(unittest.TestCase):
         self.assertEqual([r.get("overlapping") for r in rows[:4]], [1, 2, 2, 0]); self.assertIsNone(rows[3]["aggregate_tok_s"]); self.assertEqual(rows[0]["aggregate_tok_s"], 512.3)
         files = {}
         def put(name, change):
-            rec = json.loads(json.dumps(self.rec)); rec["concurrency"] = json.loads(json.dumps(rows)); change(rec["concurrency"]); rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
+            rec = json.loads(json.dumps(self.rec)); rec["release"] = "0.2.2"; rec["concurrency"] = json.loads(json.dumps(rows)); change(rec["concurrency"]); rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
             p = os.path.join(self.tmp, name + ".json"); json.dump(rec, open(p, "w", encoding="utf-8")); files[p] = quiet(P.verify, p); return files[p]
         self.assertTrue(put("same", lambda c: None)[0]); self.assertTrue(put("rounded", lambda c: c[1].update(aggregate_tok_s=round(c[1]["aggregate_tok_s"] + .1, 1)))[0])
         for key, by in (("aggregate_tok_s", 50), ("per_user_tok_s", 9), ("ttft_p50_ms", -1), ("ttft_p99_ms", -1), ("overlapping", 1), ("errors", 1)):
@@ -134,6 +134,63 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(json.loads(out.stdout or "null"), [[ok, said.strip()] for ok, said in files.values()], out.stderr[-400:])
 
     @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_a_level_is_worked_out_again_from_its_rounds(self):               # since release 0.2.3. By the program and by the site's verifier, line for line
+        s = lambda a, b, n=256, w=None, known=0, sha=None: [a, b, n, w if w is not None else a, known, sha]
+        good = lambda k: {"streams": [s(10 + k, 900 + k), s(12.5, 950.25 + k), s(20, 1000 + 9 * k), s(21, 1001 + k)], "short": 0, "degenerate": 0, "why": None}
+        rounds = [good(0), dict(good(3), why="the browser stalled", worker_lag_ms=250.5), good(5), good(1)]; rounds[3]["streams"][0] = s(2, 9, 250)           # one that ended before the others began
+        rows = [{"c": 4, **P.level_row(4, rounds), "degenerate": 0, "flag": None, "rounds": rounds}, {"c": 8, "error": "answers ended early", "of": 2, "rounds": [{"streams": [s(10, 400, 100), s(11, 900)], "short": 1, "degenerate": 0, "why": None}, {"streams": [s(10, 400, 100), s(11, 300, 80)], "short": 2, "degenerate": 0, "why": "answers ended early"}]}]
+        self.assertEqual((rows[0]["n"], rows[0]["of"], rows[0]["overlapping"], rows[0]["errors"]), (3, 4, 4, 0)); self.assertEqual(rows[0]["end_to_end_tok_s"], round(1018 / 1.009, 1)); self.assertLess(rows[0]["end_to_end_tok_s"], rows[0]["aggregate_tok_s"])
+        files = {}
+        def put(name, change, void=None):
+            rec = json.loads(json.dumps(self.rec)); rec["concurrency"] = json.loads(json.dumps(rows)); rec["void"] = void; change(rec); rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
+            p = os.path.join(self.tmp, name + ".json"); json.dump(rec, open(p, "w", encoding="utf-8")); files[p] = quiet(P.verify, p); return files[p]
+        self.assertTrue(put("same", lambda r: None)[0])
+        for key, by in (("aggregate_tok_s", 50), ("per_user_tok_s", 9), ("end_to_end_tok_s", 5), ("ttft_p50_ms", -1), ("ttft_p99_ms", -1), ("overlapping", -1), ("errors", 1), ("n", 1), ("of", -1)):
+            ok, said = put(key, lambda r: r["concurrency"][0].update({key: rows[0][key] + by})); self.assertFalse(ok); self.assertIn("MISMATCH 4 users: " + key, said)
+        # why a round was left out follows from the round, and a level that has two good ones has a reading
+        def rnd(k, **kw): return lambda r: r["concurrency"][0]["rounds"][k].update(kw)
+        for name, change, says in (("picked", rnd(0, why="an answer went in circles"), "MISMATCH 4 users: round 1 stored an answer went in circles recomputed None"), ("kept", rnd(1, why=None), "MISMATCH 4 users: round 2 stored None recomputed the browser stalled"),
+                                   ("looped", rnd(2, degenerate=1), "round 3 stored None recomputed an answer went in circles"), ("pieces", rnd(2, pieces=0.0601), "recomputed the text came in large pieces"), ("short", lambda r: r["concurrency"][0]["rounds"][0]["streams"][1].__setitem__(2, 191), "round 1 stored None recomputed answers ended early"),
+                                   ("uncounted", lambda r: [x["streams"][0].__setitem__(2, 0) or x["streams"].pop() for x in r["concurrency"][1]["rounds"]], "the server does not say how many tokens it wrote"),
+                                   ("empty", lambda r: r["concurrency"][1]["rounds"][1].update(streams=[]), "MISMATCH 8 users: round 2 stored answers ended early recomputed no stream produced tokens"), ("dropped", lambda r: r["concurrency"][0].update(error="answers ended early"), "MISMATCH 4 users: no reading stored, though two rounds count")):
+            ok, said = put(name, change); self.assertFalse(ok, name); self.assertIn(says, said)
+        self.assertTrue(put("at the edge", rnd(2, pieces=0.06, worker_lag_ms=100))[0])
+        # one request without an answer: the rounds in which all four got one go first
+        def lost(*which): return lambda r: ([r["concurrency"][0]["rounds"][k]["streams"].pop() for k in which], r["concurrency"][0].update(P.level_row(4, r["concurrency"][0]["rounds"])))
+        for which, n, errors in (((0,), 2, 0), ((0, 2), 3, 1), ((0, 2, 3), 3, 1)):
+            self.assertTrue(put(f"lost {which}", lost(*which))[0]); r = json.load(open(list(files)[-1], encoding="utf-8"))["concurrency"][0]; self.assertEqual((r["n"], r["errors"]), (n, errors))
+        # what is not standard has to be named, and named right
+        for name, change, says in (("unnamed", lambda r: r.update(not_standard=None), "stored nothing recomputed 2 rounds instead of 5, answers of 64 tokens instead of 512"), ("misnamed", lambda r: r["not_standard"].append("min_p 1"), "MISMATCH what is not standard: stored 2 rounds instead of 5, answers of 64 tokens instead of 512, min_p 1 recomputed 2 rounds"),
+                                   ("settings", lambda r: r.update(request_extra={"min_p": 1e-5, "top_k": None, "temperature": 1.0, "samplers": ["a"], "zeta": 1, "think": False, "xtc_threshold": 1.5e-7, "mirostat": True, "top_n_sigma": -0.5}), "answers of 64 tokens instead of 512, min_p 0.00001, mirostat true, samplers set, top_k set, top_n_sigma -0.5, xtc_threshold 1.5e-7, top_p as the server sets it, also sent zeta")):
+            ok, said = put(name, change); self.assertFalse(ok, name); self.assertIn(says, said)
+        def older(r): r.pop("not_standard"); r["release"] = "0.2.2"
+        self.assertTrue(put("an older one", older)[0]); self.assertIn("MISSING not_standard", put("taken out", lambda r: r.pop("not_standard"))[1])
+        for release, there in (("0.2.3", False), ("0.10.0", False), ("1.0", False), ("0.2.2", True), ("0.1", True), (None, True)):
+            ok, said = put(f"no rounds {release}", lambda r: (r["concurrency"][0].pop("rounds"), r.update(release=release))); self.assertEqual("MISSING rounds" not in said, there, release)
+        self.assertIn("temperature true", put("true is no number", lambda r: r.update(request_extra={**P.STANDARD_SAMPLING, "temperature": True}))[1])
+        # release 0.2.2 found out that another model answered, wrote it down and voided nothing
+        for fid, bad in (({"void": "x", "steady": False, "same_top": 89.0}, False), ({"void": "x", "steady": False, "same_top": 19.75}, True), ({"void": "x", "steady": True, "same_top": 89.0}, True)): self.assertEqual("NOT MARKED VOID" in put(f"unsteady {fid['steady']} {fid['same_top']}", lambda r: r.update(fidelity=fid))[1], bad)
+        other = lambda r: r.update(fidelity={"void": "under half the answers match"}); self.assertIn("NOT MARKED VOID: same next token as the reference: NOT SO (under half", put("other model", other)[1]); self.assertTrue(put("other model void", other, ["said so"])[0])
+        # what voids a run has to have voided it, wherever it stands: in a round, in a round that was not used, or in a first pass
+        def stream(k, i, v): return lambda r: r["concurrency"][0]["rounds"][k]["streams"][1].__setitem__(i, v)
+        def first(**kw): return lambda r: r["first_pass"].append({"cell": "prefill_4k", "why": "noisy", "rows": [dict(next(x for x in r["rows"] if x["cell"] == "prefill_4k"), **kw)]})
+        for name, change, says in (("known", stream(1, 4, 900), "cold prefill served from cache in users_4"), ("first known", first(cached=4000), "cold prefill served from cache in prefill_4k (first pass)"),
+                                   ("first over", first(overcount=True), "were asked for in prefill_4k (first pass)")):
+            ok, said = put(name, change); self.assertFalse(ok, name); self.assertIn("NOT MARKED VOID: ", said); self.assertIn(says, said); self.assertTrue(put(name + " void", change, ["said so"])[0], name)
+        def twice(r): r["concurrency"][0]["rounds"][0]["streams"][2][5] = r["rows"][0]["out_sha"] = "ab" * 8
+        self.assertIn("identical outputs for different prompts", put("twice", twice)[1]); self.assertIn("users_4 r0 s2", put("twice again", twice)[1])
+        if not (shutil.which("node") and os.path.exists(os.path.join(ROOT, "site", "verify", "verify.js"))): return
+        js = """const fs=require("fs"); globalThis.window=globalThis; (0,eval)(fs.readFileSync(process.argv[1],"utf8"));
+                (async()=>{ const o=[]; for (const p of process.argv.slice(2)) { const r=await window.PlimsollVerify.verify(fs.readFileSync(p,"utf8")); o.push([r.ok, r.cliOutput.join("\\n")]); } console.log(JSON.stringify(o)); })();"""
+        out = subprocess.run(["node", "-e", js, os.path.join(ROOT, "site", "verify", "verify.js"), *files], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(out.stdout or "null"), [[ok, said.strip()] for ok, said in files.values()], out.stderr[-400:])
+
+    def test_the_most_that_ran_at_one_moment(self):
+        L = lambda *x: [[a, b, 2, a, 0, None] for a, b in x]
+        for streams, n in ((L((5, 5)), 1), (L((1, 9), (2, 8)), 2), (L((1, 5), (5, 9)), 1), (L((2, 40), *[(60 + i, 2600 + i) for i in range(7)]), 7), (L((1, 3), (1, 3), (1, 3)), 3), (L((1, 9), (4, 4)), 2), (L((0, 10), (5, 15), (12, 20)), 2)):
+            with self.subTest(streams=streams): self.assertEqual(P.at_once(streams), n)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
     def test_the_web_runner_reads_several_streams_the_same_way(self):
         page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); r = random.Random(7); L = []
         for n in (1, 2, 3, 4, 8, 16, 32):
@@ -141,12 +198,38 @@ class WholeRun(unittest.TestCase):
                 s = []
                 for _ in range(n): a = r.uniform(3, 900); s.append([round(a, 2), round(a + r.choice((0, r.uniform(1, 4000))), 2), r.choice((1, 2, 255, 256)), round(a - r.uniform(0, 2), 2)])
                 L.append(s)
-        js = "".join(re.search(r"(?s)" + p, page).group(0) + "\n" for p in (r"const med = [^\n]*", r"const quant = [^\n]*", r"const r2 = [^\n]*", r"const usersRow = .*?\}; \};"))
-        got = json.loads(subprocess.run(["node", "-e", js + ";console.log(JSON.stringify(%s.map(usersRow)))" % json.dumps(L)], capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
-        for s, g in zip(L, got):
-            for k, v in P.users_row(s).items():
+        part = lambda s: s[1:] if len(s) > 1 and r.random() < .3 else s                                                        # one of them got no answer
+        L = [(len(L[k]), [{"streams": part(s), "why": r.choice((None, None, None, "x")) if i else None} for i, s in enumerate(L[k:k + n])]) for k in range(0, len(L), 6) for n in (1, 2, 3, 5)]      # the rounds of a level
+        js = "const CONC_ROUNDS = 3;" + "".join(re.search(r"(?s)" + p, page).group(0) + "\n" for p in (r"const med = [^\n]*", r"const quant = [^\n]*", r"const r2 = [^\n]*", r"const usersRaw = .*?const levelRow = .*?\}; \};"))
+        got = json.loads(subprocess.run(["node", "-"], input=js + ";console.log(JSON.stringify(%s.map(x => levelRow(...x))))" % json.dumps(L), capture_output=True, text=True, encoding="utf-8", timeout=60).stdout); self.assertEqual(len(got), 28)
+        self.assertTrue(any(x["errors"] for x in got) and any(len(s["streams"]) < c for (c, rounds), x in zip(L, got) if not x["errors"] for s in rounds))
+        for (c, rounds), g in zip(L, got):
+            want = P.level_row(c, rounds); self.assertEqual(list(want), list(g))
+            for k, v in want.items():
                 if v is None: self.assertIsNone(g[k])
                 else: self.assertAlmostEqual(g[k], v, delta=0.101, msg=k)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_leaves_out_the_same_rounds(self):
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); r = random.Random(11); L = []
+        for _ in range(400):
+            c = r.choice((1, 2, 4, 8, 16, 32)); a = lambda: r.uniform(1, 50); tokens = r.choice(((256,), (256,) * 9 + (191,), (256,) * 5 + (192, 60), (0,)))
+            L.append((c, {"streams": [[b, b + r.choice((0, 900, 900, 900)), r.choice(tokens), b, None, None] for b in (a() for _ in range(r.choice((0, c, c, c, c, c - 1))))], "degenerate": r.choice((0, 0, 0, 1)), **r.choice(({}, {}, {"worker_lag_ms": r.choice((3, 100, 100.01)), "pieces": r.choice((0, 0.06, 0.0601))}))}))
+        js = "const STALL_MS = 100, CONC_GEN = 256;" + "".join(re.search(r"(?s)" + p, page).group(0) + "\n" for p in (r"const med = [^\n]*", r"const quant = [^\n]*", r"const usersRaw = .*?const roundWhy = .*?: null;"))
+        got = json.loads(subprocess.run(["node", "-"], input=js + ";console.log(JSON.stringify(%s.map(x => roundWhy(...x))))" % json.dumps(L), capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        self.assertEqual(got, [P.round_why(*x) for x in L]); self.assertEqual(len(set(got)), 8)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_finds_the_same_reasons_to_void(self):
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); r = random.Random(3); recs = []
+        for _ in range(60):
+            row = lambda: dict(cell=r.choice(("ttft_short", "prefill_1k", "prefill_4k", "decode_code_0", "cached_2k_on_16k")), rep=r.randrange(5), cached=r.choice((None, 0, 0, 60, 64, 65, 145, 900)), **r.choice(({}, {}, {}, {"overcount": True})), **r.choice(({}, {"out_sha": r.choice("abcdefghijkl") * 16})))
+            rows = [dict(x, kind={"t": "ttft", "p": "prefill", "d": "decode", "c": "cached"}[x["cell"][0]]) for x in (row() for _ in range(r.randrange(1, 9)))]; k = r.randrange(len(rows) + 1)
+            recs.append({"rows": rows[:k], "first_pass": [{"rows": [x]} for x in rows[k:]], "calibration": {"opening_tokens": r.choice((0, 50, 145))},
+                         "concurrency": r.choice((None, [{"c": 2, "rounds": [{"streams": [[1, 2, r.choice((256, 256, 257)), 1, r.choice((0, 0, 64, 146)), r.choice((None, "a" * 16, "m" * 16))] for _ in range(2)]} for _ in range(3)]}, {"c": 4, "error": "x", "rounds": [{"streams": []}]}]))})
+        i = page.index("const FREE_REUSE"); js = page[i:page.index("\n", page.index("const coldRead"))] + "\nconst CONC_GEN = %d;" % P.CONC_GEN + re.search(r"(?s)function breaches\(rec\).*?\]; \}\n", page).group(0)
+        got = json.loads(subprocess.run(["node", "-"], input=js + ";console.log(JSON.stringify(%s.map(breaches)))" % json.dumps(recs), capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        self.assertEqual(got, [P.breaches(x) for x in recs]); self.assertTrue(20 < sum(map(bool, got)) < 60); self.assertTrue(any("(first pass)" in y for x in got for y in x))
 
     def test_receipt_names_its_client_and_is_masked(self):
         self.assertEqual(self.rec["client"], "cli"); self.assertEqual(self.rec["client_sha"], P.CLIENT_SHA); self.assertTrue(self.rec["masked"])
@@ -172,6 +255,13 @@ class Cheats(unittest.TestCase):
     def test_replayed_generation_is_void(self): self.assertIn("identical outputs", self._void(replay=True))
     def test_wrong_answers_are_void(self): self.assertIn("8 of 8 echoes came back wrong", self._void(wrong=True))
     def test_prefill_served_from_cache_is_void(self): self.assertIn("served from cache", self._void(cached=True))
+
+    # ---- what voids a run voids it in a first pass too, though the cell is measured again and comes out clean (SPEC 6)
+    def test_a_clean_second_pass_does_not_make_good_what_the_first_one_showed(self):
+        for how, cid, says in (("cached", "prefill_4k", "cold prefill served from cache in prefill_4k (first pass)"), ("over", "decode_code_0", "were asked for in decode_code_0 (first pass)"), ("twice", "decode_code_0", "decode_code_0 r1 (first pass)")):
+            with self.subTest(how=how), Engine(first=how) as url:
+                path, rec = run(url, self.tmp, "--reps", "3"); self.assertEqual([x["why"] for x in rec["first_pass"] if x["cell"] == cid], ["noisy"]); self.assertEqual(len(rec["void"] or []), 1, rec["void"]); self.assertIn(says, rec["void"][0])
+                self.assertFalse([r for r in rec["rows"] if r["cell"] == cid and (r["flags"] or r.get("overcount"))]); self.assertTrue(quiet(P.verify, path)[0]); self.assertIn("VOID", rec["label"])
 
     # ---- a chat format with a long fixed opening (SPEC 2): the opening is reused honestly, anything beyond it is not
     def test_a_long_fixed_opening_is_not_a_cache_hit_and_is_not_counted(self):
@@ -293,8 +383,22 @@ class Cheats(unittest.TestCase):
     def test_fidelity_tells_a_quant_from_another_model(self):
         with Engine() as url: ref = dict(P.fid_run(url, log_every=0), name="stand-in")
         with Engine(quant=0.06) as url: q = P.fid_compare(P.fid_run(url, log_every=0), ref)
-        with Engine(other=True) as url: o = P.fid_compare(P.fid_run(url, log_every=0), ref)
+        with Engine(other=True) as url: o = P.fid_compare(P.fid_run(url, log_every=0), ref); path = os.path.join(self.tmp, "ref.json"); json.dump(ref, open(path, "w")); wrong, rec = run(url, self.tmp, "--fidelity-ref", path)
+        self.assertEqual(len(rec["void"]), 1); self.assertIn("same next token as the reference: NOT SO", rec["void"][0]); self.assertIn("VOID", rec["label"]); self.assertTrue(quiet(P.verify, wrong)[0])
+        with Engine(fickle=0.6) as url: rec = run(url, self.tmp, "--fidelity-ref", path)[1]                        # it draws some of its words by chance: nothing can be said, so nothing is, but the share is there to read
+        self.assertIsNone(rec["void"]); self.assertIn("same next token as the reference", rec["weakened"]); self.assertRegex(rec["fidelity"]["unsure"], r"^[34]\d\.\d+ % of 400 next tokens are the reference's, but the server gave different answers to the same greedy request")
+        with Engine(fickle=1) as url: rec = run(url, self.tmp, "--fidelity-ref", path)[1]                          # no chance explains so few
+        self.assertEqual(len(rec["void"]), 1); self.assertIn("under a fifth of the answers match", rec["void"][0])
+        with Engine(quant=0.06) as url: rec = run(url, self.tmp, "--fidelity-ref", path)[1]
+        self.assertIsNone(rec["void"]); self.assertEqual([x["status"] for x in rec["integrity"] if x["rule"] == "same next token as the reference"], ["ok"])
         self.assertTrue(85 < q["same_top"] < 99 and "void" not in q); self.assertIn("does not look like", o["void"])
+
+    def test_a_server_that_refuses_a_setting_says_which(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(strict=True) as url:
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "run", "--url", url, "--no-hw", "--out", os.path.join(tmp, "r.json")], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr
+            self.assertNotEqual(p.returncode, 0); self.assertIn("Unrecognized request argument: top_k", said); self.assertIn("--preset server", said); self.assertNotIn("Traceback", said)
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "doctor", "--url", url, "--extra", "top_k=5"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr; self.assertIn("take it out of --extra", said); self.assertNotIn("--preset server", said)
+            self.assertIsNone(run(url, tmp, "--preset", "server")[1]["void"])
 
     def test_a_bad_reference_path_stops_before_measuring(self):
         with tempfile.TemporaryDirectory() as tmp, Engine() as url:
@@ -331,7 +435,8 @@ class Cheats(unittest.TestCase):
                     self.assertNotEqual(p.returncode, 0); self.assertIn("asks for a key", p.stdout + p.stderr); self.assertNotIn("Traceback", p.stderr)
 
     def test_a_server_that_reports_no_cache_count_is_marked(self):
-        with Engine(silent=True) as url: rec = run(url, self.tmp)[1]
+        with Engine(silent=True) as url: rec = run(url, self.tmp, "--tier", "full", "--max-conc", "2")[1]
+        self.assertEqual({s[4] for r in rec["concurrency"] for x in r["rounds"] for s in x["streams"]}, {None})      # nobody knows, and that is not the same as nought
         self.assertIsNone(rec["void"]); self.assertIn("cold prefill proven uncached", rec["weakened"])
         self.assertTrue(all(r["note"] == "cache-unverified" for r in rec["rows"] if r["kind"] == "prefill")); self.assertIsNone(rec["derived"].get("agent_turn_s"))
 
@@ -348,12 +453,46 @@ class FullTier(unittest.TestCase):
         cc = rec["canary_concurrent"]
         self.assertGreater(cc["refused"], 0); self.assertNotIn("echo canary failed under concurrency", rec["void"] or [])
         self.assertTrue(all(i["pass"] for i in cc["items"] if not i.get("refused")))
-        for r in rec["concurrency"]: self.assertEqual(len(r["streams"]), r["c"] - r["errors"])
+        for r in rec["concurrency"]: self.assertEqual(max(r["c"] - len(x["streams"]) for x in r["rounds"]), r["errors"]); self.assertEqual((r["n"], r["of"]), (3, 3))
+
+    def test_an_answer_that_ends_early_does_not_end_the_curve(self):
+        """One of four stops after 4 tokens, before the others begin: that round is asked again, and four at once are four at once."""
+        with tempfile.TemporaryDirectory() as tmp, Engine(early=1) as url: path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path)
+        r = next(r for r in rec["concurrency"] if r["c"] == 4); self.assertTrue(said[0]); self.assertIsNone(rec["void"]); self.assertEqual((r["n"], r["of"], r["overlapping"], r["flag"]), (3, 4, 4, None))
+        self.assertEqual([x["why"] for x in r["rounds"]], ["answers ended early", None, None, None]); self.assertEqual(P.at_once(r["rounds"][0]["streams"]), 3); self.assertIn(8, [r["c"] for r in rec["concurrency"]])
+        self.assertGreater(P.round_why(8, {"streams": [[1, 9, n, 1, 0, None] for n in (9, 9, 256)], "degenerate": 0}), ""); self.assertIsNone(P.round_why(8, {"streams": [[1, 9, n, 1, 0, None] for n in (9, 256)], "degenerate": 0}))      # one in eight may
+        with tempfile.TemporaryDirectory() as tmp, Engine(early=9) as url: rec = run(url, tmp, "--tier", "full", "--max-conc", "8")[1]
+        r = next(r for r in rec["concurrency"] if r["c"] == 4); self.assertEqual((r["error"], r["of"]), ("answers ended early", 2)); self.assertIsNone(rec["void"]); self.assertIn(8, [r["c"] for r in rec["concurrency"]])
+
+    def test_a_request_that_gets_no_answer(self):
+        """Now and then: that round is asked again, and what was measured before stays. Every time: that is how this server is, so the level has a reading and says how many got none."""
+        for cheat, want in (({"turned": (0,)}, (3, 4, 0, 4)), ({"turned": (0, 1, 2, 3, 4)}, (3, 3, 1, 3)), ({"turned": (0, 2, 3, 4)}, (3, 5, 1, 3)), ({"breaks": 1}, (3, 3, 1, 3)), ({"breaks": 2}, (3, 3, 1, 3)), ({"dead": (2,)}, (3, 4, 0, 4)), ({"dead": (2, 3, 4)}, (2, 5, 0, 4))):
+            with self.subTest(cheat=cheat), tempfile.TemporaryDirectory() as tmp, Engine(**cheat) as url:
+                path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path); r = next(r for r in rec["concurrency"] if r["c"] == 4)
+                self.assertTrue(said[0], said[1]); self.assertIsNone(rec["void"]); self.assertEqual((r["n"], r["of"], r["errors"], r["overlapping"]), want); self.assertEqual(rec["concurrency"][-1]["c"], 8)
+        with tempfile.TemporaryDirectory() as tmp, Engine(dead=(0, 1)) as url: path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path)
+        r = rec["concurrency"][-1]; self.assertTrue(said[0], said[1]); self.assertEqual((r["c"], r["error"], r["of"]), (4, "no stream produced tokens", 2))
+        for order in (1, 2):                                                          # which of two bad rounds comes first changes nothing
+            with self.subTest(order=order), tempfile.TemporaryDirectory() as tmp, Engine(mixed=order) as url: self.assertEqual([(r["c"], "error" in r) for r in run(url, tmp, "--tier", "full", "--max-conc", "4")[1]["concurrency"]], [(1, False), (2, True), (4, False)])
+
+    def test_a_curve_without_readings_ends_too(self):
+        """One answer at a time, and each ends too early to count: more users only wait longer, so nobody asks for eight."""
+        with tempfile.TemporaryDirectory() as tmp, Engine(single=True, stops=100) as url: path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path)
+        self.assertTrue(said[0], said[1]); self.assertEqual([(r["c"], r["error"], r["of"]) for r in rec["concurrency"]], [(1, "answers ended early", 2), (2, "answers ended early", 2)])
+
+    def test_answers_that_go_in_circles_with_several_users(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(cloop=1) as url: rec = run(url, tmp, "--tier", "full", "--max-conc", "2")[1]
+        self.assertIsNone(rec["void"]); r = rec["concurrency"][0]; self.assertEqual((r["n"], r["of"], r["degenerate"], r["rounds"][0]["why"]), (3, 4, 1, "an answer went in circles"))
+        with tempfile.TemporaryDirectory() as tmp, Engine(cloop=10 ** 6) as url: rec = run(url, tmp, "--tier", "full", "--max-conc", "2")[1]
+        self.assertIn("degenerate output at concurrency 1", rec["void"][0]); self.assertEqual(rec["concurrency"][0]["error"], "an answer went in circles")
 
     def test_a_curve_of_several_users_can_be_worked_out_again(self):
         with tempfile.TemporaryDirectory() as tmp, Engine() as url: path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path)
         self.assertTrue(said[0]); self.assertIsNone(rec["void"]); self.assertIn(8, [r["c"] for r in rec["concurrency"]])
-        for r in rec["concurrency"]: self.assertEqual((len(r["streams"]), min(s[0] for s in r["streams"]) > 0), (r["c"], True)); self.assertGreaterEqual(max(s[0] for s in r["streams"]) + 0.02, max(s[3] for s in r["streams"]))
+        for r in rec["concurrency"]:
+            self.assertEqual((r["n"], r["of"], len(r["rounds"])), (3, 3, 3)); self.assertLess(r["end_to_end_tok_s"], r["aggregate_tok_s"])
+            for x in r["rounds"]: self.assertEqual((len(x["streams"]), min(s[0] for s in x["streams"]) > 0), (r["c"], True)); self.assertGreaterEqual(max(s[0] for s in x["streams"]) + 0.02, max(s[3] for s in x["streams"]))
+        self.assertEqual(len({s[5] for r in rec["concurrency"] for x in r["rounds"] for s in x["streams"]}), sum(3 * r["c"] for r in rec["concurrency"]))      # no two answers are the same
 
 
 # web/worker.js in node. The answer comes in two parts, and the browser can be held up before the request (BEFORE ms) or at the very end of the answer (END ms).
@@ -631,6 +770,38 @@ class Small(unittest.TestCase):
         for given in (["temperature"], ["temperature=1.0.0"], ["temperature=1", "temperature=2"], ["max_tokens=5"], ["{temperature 1.0}"], ["temperature=1 .0"], ["[1,2]"], ["temperature="]):
             with self.subTest(refused=given), self.assertRaises(SystemExit): P.parse_extra(given)
 
+    def test_what_is_sent_and_what_the_label_says_about_it(self):
+        S = P.STANDARD_SAMPLING; think = {"chat_template_kwargs": {"enable_thinking": False}}
+        for given, preset, sent, name, odd in (({}, "standard", S, "standard", []), (think, "standard", {**S, **think}, "standard", []), ({}, "server", {}, "server", ["sampling as the server sets it"]), ({"new_setting": 1}, "standard", {**S, "new_setting": 1}, "standard", ["also sent new_setting"]),
+                                               ({"temperature": 0.7}, "standard", {"temperature": 0.7}, "custom", ["temperature 0.7", "top_p and top_k as the server sets them"]), ({**S, "min_p": 0.05}, "standard", {**S, "min_p": 0.05}, "custom", ["min_p 0.05"]), ({**S, "min_p": None, "xtc_threshold": 1e-5}, "standard", {**S, "min_p": None, "xtc_threshold": 1e-5}, "custom", ["min_p set", "xtc_threshold 0.00001"]), (dict(S), "standard", S, "standard", []),
+                                               ({"temperature": 1, "top_p": 0.95, "top_k": 20, "samplers": ["top_k"]}, "server", {**S, "samplers": ["top_k"]}, "custom", ["samplers set"])):
+            with self.subTest(given=given, preset=preset): x = P.with_preset(given, preset); self.assertEqual((x, P.preset_of(x), P.not_standard(x, 5, 512)), (sent, name, odd))
+        self.assertEqual(P.not_standard(S, 1, 128), ["1 round instead of 5", "answers of 128 tokens instead of 512"]); self.assertEqual(P.not_standard(S, 8, 512), ["8 rounds instead of 5"])
+        for k in P.REFUSED_KEYS + ["two words", "a\u00b7b"]:                       # what would change what is measured does not run, and a name that is no name does not either
+            with self.subTest(refused=k), self.assertRaises(SystemExit): P.parse_extra(json.dumps({k: 1}))
+        lists = [set(P.RESERVED_KEYS), set(P.REFUSED_KEYS), set(P.SAMPLING_KEYS), set(P.THINKING_KEYS)]; self.assertEqual(sum(map(len, lists)), len(set().union(*lists)))
+
+    def test_a_run_without_settings_sends_the_standard_ones_and_a_short_one_is_marked(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine() as url:
+            p, rec = run(url, tmp); self.assertEqual((rec["request_extra"], rec["request_preset"]), (P.STANDARD_SAMPLING, "standard")); self.assertIn(" \u00b7 not standard: 2 rounds instead of 5, answers of 64 tokens instead of 512 \u00b7 ", rec["label"]); self.assertTrue(quiet(P.verify, p)[0])
+            self.assertIn("--extra temperature=1.0 top_p=0.95 top_k=20", rec["reproduce"]); rec["not_standard"] = None; rec["receipt_sha"] = P.receipt_sha(rec); json.dump(rec, open(p, "w", encoding="utf-8")); self.assertIn("LABEL MISMATCH", quiet(P.verify, p)[1]); rec["label"] = P.label(rec); json.dump(rec, open(p, "w", encoding="utf-8")); self.assertIn("MISMATCH what is not standard: stored nothing recomputed 2 rounds instead of 5", quiet(P.verify, p)[1])
+            rec = run(url, tmp, "--preset", "server")[1]; self.assertEqual((rec["request_extra"], rec["request_preset"]), ({}, "server")); self.assertIn("sampling as the server sets it", rec["label"]); self.assertIn("--preset server", rec["reproduce"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_knows_the_same_settings(self):
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        js = "const REPS = %d, GEN = %d;" % (P.STANDARD_REPS, P.STANDARD_GEN) + page[page.index("const RESERVED = ["):page.index("const presetOf = ")]; self.assertIn("const REPS = %d, GEN = %d, " % (P.STANDARD_REPS, P.STANDARD_GEN), page); self.assertIn("CONC_GEN = %d, CONC_ROUNDS = %d, CONC_MOST = %d," % (P.CONC_GEN, P.CONC_ROUNDS, P.CONC_MOST), page)
+        cases = [[x, 5, 512] for x in ({}, P.STANDARD_SAMPLING, {"temperature": 0.7}, {"top_k": 20, "top_p": 0.9, "zeta": 1, "alpha": 2}, {**P.STANDARD_SAMPLING, "min_p": 0.05, "samplers": ["a"], "reasoning_effort": "high"}, {"think": True}, {"temperature": 1, "top_p": 0.95, "top_k": 20, "mirostat": 0}, {**P.STANDARD_SAMPLING, "min_p": 1e-5, "xtc_threshold": 1.5e-7, "top_a": None, "mirostat": True}, {**P.STANDARD_SAMPLING, "temperature": True})] + [[P.STANDARD_SAMPLING, 1, 128], [{}, 3, 512]]
+        got = json.loads(subprocess.run(["node", "-e", js + ";console.log(JSON.stringify([RESERVED, REFUSED, SAMPLING, THINKING, STANDARD, %s.map(x => [sampledBy(x[0]), notStandard(...x)])]))" % json.dumps(cases)], capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        self.assertEqual(got, [list(P.RESERVED_KEYS), P.REFUSED_KEYS, P.SAMPLING_KEYS, P.THINKING_KEYS, P.STANDARD_SAMPLING, [[P.preset_of(x[0]), P.not_standard(*x)] for x in cases]])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_sends_the_same_for_the_same_settings(self):
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); cases = [{"reasoning_effort": "high"}, {"temperature": 0.7}, {"zeta": 1}, {}, {"min_p": 0.1, "think": True}]
+        js = page[page.index("const RESERVED = ["):page.index("const sampledBy = ")] + "let now = ''; const presetOf = () => 'custom', $ = id => ({ value: id === 'think' ? 'as-served' : now });" + re.search(r"(?s)function settings\(\) \{.*?\n\}\n", page).group(0)
+        got = json.loads(subprocess.run(["node", "-"], input=js + ";console.log(JSON.stringify(%s.map(x => { now = JSON.stringify(x); return settings().extra; })))" % json.dumps(cases), capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        self.assertEqual(got, [P.with_preset(x) for x in cases])
+
     def test_settings_survive_being_written_down(self):
         for d in (P.STANDARD_SAMPLING, {"chat_template_kwargs": {"enable_thinking": False, "a": {"b": None}}, "reasoning_effort": "xhigh", "min_p": 1e-05, "seed_like": -3}): self.assertEqual(P.parse_extra(P.extra_words(d)), d)
         for d in ({"stop_word": "a b"}, {"x": "1.0"}, {"x": "true"}, {"x": []}, {"x": {}}, {"a.b": 1}): self.assertIsNone(P.extra_words(d))      # these do not fit into a word; the command then holds JSON in quotes
@@ -679,6 +850,6 @@ def test_fidelity_probes_and_compare():
     ref = {"text_sha": "x", "n": 4, "name": "orig", "answers": ["a", "b", "c", "d"]}
     run = {"text_sha": "x", "n": 4, "steady": True, "answers": ["a", "b", "c", "z"]}
     assert P.fid_compare(run, ref)["same_top"] == 75.0 and "void" not in P.fid_compare(run, ref)
-    assert "void" in P.fid_compare(dict(run, steady=False), ref)
+    assert "unsure" in P.fid_compare(dict(run, steady=False), ref) and "void" not in P.fid_compare(dict(run, steady=False), ref)
     assert "void" in P.fid_compare(dict(run, answers=["q", "q", "q", "d"]), ref)
-    assert "void" in P.fid_compare(dict(run, text_sha="y"), ref)
+    assert "unsure" in P.fid_compare(dict(run, text_sha="y"), ref)

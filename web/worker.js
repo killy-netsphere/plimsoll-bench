@@ -18,13 +18,14 @@ const MEASURE = (say, own) => {   // say: where messages go. own: has a timer of
     const r = await fetch(url + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...net });
     if (!r.ok) throw new Error("HTTP " + r.status + " " + (await r.text()).slice(0, 200));
     const rd = r.body.getReader(), dec = new TextDecoder();
-    let buf = "", first = null, last = null, usage = null, timings = null, events = 0, burst = 0, burstT = null, most = 0, head = 0, finish = null, pend = "", pendN = 0, sentT = 0;
+    let buf = "", first = null, last = null, usage = null, timings = null, events = 0, burst = 0, burstT = null, most = 0, head = 0, finish = null, end = false, pend = "", pendN = 0, sentT = 0;
     const gaps = [], text = [], vis = [];
     for (;;) {
       const { value, done } = await rd.read(); if (done) break;
       const now = performance.now(); buf += dec.decode(value, { stream: true }); let i;
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (line === "data: [DONE]") end = true;
         if (!line.startsWith("data:") || line === "data: [DONE]") continue;
         const ev = JSON.parse(line.slice(5)); usage = ev.usage || usage; timings = ev.timings || timings;
         for (const ch of ev.choices || []) { const d = ch.delta || {}; finish = ch.finish_reason || finish;
@@ -41,7 +42,7 @@ const MEASURE = (say, own) => {   // say: where messages go. own: has a timer of
       ttft_ms: first == null ? null : r2(first - t0), decode_s: first == null ? null : last - first < .1 ? 0 : (last - first) / 1000, events, max_burst: most, finish,
       gap_p50_ms: gaps.length ? r2(quant(gaps, .5)) : null, gap_p99_ms: gaps.length ? r2(quant(gaps, .99)) : null,
       server: timings ? { prompt_per_second: timings.prompt_per_second, predicted_per_second: timings.predicted_per_second } : null,
-      worker_lag_ms: r2(reqLag), ...(crowd ? { _sent: t0, _first: first, _last: last, _ends: Math.max(head, burst) } : {}),   // _ends: the larger of the first and the last piece
+      worker_lag_ms: r2(reqLag), ...(crowd ? { _whole: !!(finish || end), _sent: t0, _first: first, _last: last, _ends: Math.max(head, burst) } : {}),   // _ends: the larger of the first and the last piece
        _text: text.join(""), _visible: vis.join("") };
   }
 

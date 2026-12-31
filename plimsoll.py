@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plimsoll v0.2.2 — decode/prefill speed standard, reference CLI. Standard library only.
+"""Plimsoll v0.2.3 — decode/prefill speed standard, reference CLI. Standard library only.
 
     python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra temperature=1.0 top_p=0.95 top_k=20] [--out receipt.json]
     python plimsoll.py verify receipt.json        # recompute every reading from the rep rows
@@ -10,7 +10,7 @@ receipt VOID with the reason — it is never silently corrected.
 import argparse, decimal, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 SPEC = "0.2"                                                                  # the rules, stamped into every receipt
-RELEASE = "0.2.2"                                                             # this program: a fix that changes no rule and no reading counts up here only
+RELEASE = "0.2.3"                                                             # this program: counts up with every change. SPEC does when older numbers no longer compare
 VOCAB = ("ledger lantern harbor quartz orbit meadow cipher anvil willow ember canyon falcon velvet prism tundra galleon thistle "
          "mosaic beacon ridge saffron glacier compass kestrel marble harvest cobalt juniper atlas tide furnace lattice").split()
 TOPICS = ["tidal power", "the printing press", "coral reefs", "railway signalling", "bread fermentation", "volcanic islands",
@@ -80,7 +80,7 @@ PREFILL_GRID = [1024, 4096, 16384, 32768, 65536, 131072]
 DECODE_GRID = [0, 16384, 32768, 65536]
 WORKLOAD_SHA = hashlib.sha256(json.dumps([GEN_VERSION, VOCAB, TOPICS, LANGS, ASPECTS, TEMPLATES, FACTS, PREFILL_GRID, DECODE_GRID],
                                          sort_keys=True).encode()).hexdigest()[:16]
-CONC_GRID = [1, 2, 4, 8, 16, 32, 64]
+CONC_GRID = [1, 2, 4, 8, 16, 32, 64]; CONC_GEN, CONC_ROUNDS, CONC_MOST = 256, 3, 5      # several users: tokens an answer, rounds a level needs, rounds it gets at most
 try: CLIENT_SHA = hashlib.sha256(open(os.path.abspath(__file__), "rb").read().replace(b"\r\n", b"\n")).hexdigest()[:16]   # which copy of this file made a receipt
 except OSError: CLIENT_SHA = None
 
@@ -94,6 +94,9 @@ def cold_read(sent, reused, opening=0):
     i.e. the text the model's chat format puts in front of every request."""
     c = reused or 0
     return (None if sent is None else max(0, sent - c)), (None if c <= max(FREE_REUSE, opening) else "cached")
+
+GRAVE = ("cached", "degenerate", "stalled", "depth-miss", "short")              # what can be wrong with a row, the gravest first ("stalled": the web runner only)
+def gravest(flags): return next((x for x in GRAVE if x in flags), None)
 
 def med(v):
     v = sorted(x for x in v if x is not None)
@@ -161,7 +164,19 @@ def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 # so they are refused, in the CLI and the web runner alike.
 RESERVED_KEYS = ("model", "messages", "prompt", "max_tokens", "max_completion_tokens", "n_predict", "stream", "stream_options",
                  "n", "seed", "stop", "best_of", "echo")
-STANDARD_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # the web runner's recommended preset
+# These would too: how long an answer gets, what a server may reuse or knows beforehand, what an answer may hold, and work besides writing it.
+REFUSED_KEYS = ("ignore_eos min_tokens min_length min_new_tokens max_new_tokens max_length stop_token_ids stop_strings stop_regex t_max_predict_ms truncate_prompt_tokens n_keep "
+                "cache_prompt cache_salt n_cache_reuse id_slot prompt_cache_key prompt_cache_retention prediction "
+                "grammar json_schema response_format structured_outputs guided_json guided_regex guided_choice guided_grammar regex ebnf logit_bias allowed_token_ids bad_words tools tool_choice functions function_call "
+                "logprobs top_logprobs prompt_logprobs n_probs use_beam_search").split()
+# What may be added (SPEC 8). A name that is on no list is sent, since servers learn new settings all the time, and the receipt, the label and the card name it.
+SAMPLING_KEYS = ("temperature top_p top_k min_p typical_p top_n_sigma tfs_z top_a repeat_penalty repetition_penalty presence_penalty frequency_penalty repeat_last_n "
+                 "dry_multiplier dry_base dry_allowed_length dry_penalty_last_n dry_sequence_breakers xtc_probability xtc_threshold mirostat mirostat_tau mirostat_eta "
+                 "dynatemp_range dynatemp_exponent samplers adaptive_target adaptive_decay").split()
+THINKING_KEYS = ("chat_template_kwargs reasoning_effort reasoning thinking enable_thinking thinking_budget thinking_budget_tokens thinking_token_budget reasoning_budget "
+                 "reasoning_format include_reasoning separate_reasoning stream_reasoning think").split()
+STANDARD_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # sent by the program and by the web runner unless something else is asked for
+STANDARD_REPS, STANDARD_GEN = 5, 512
 
 _NAME = re.compile(r"\s*([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)\s*[=:]\s*(.*?)\s*", re.S)
 
@@ -215,10 +230,38 @@ def parse_extra(s):
     try: v = _value(t) if t[:1] in "{[" else _settings(words)
     except ValueError as e: sys.exit(f"--extra: {e}. Write settings as words, the same in every shell: --extra {' '.join(extra_words(STANDARD_SAMPLING))}. JSON works too.")
     if not isinstance(v, dict): sys.exit("--extra must be settings with names, e.g. --extra temperature=1.0")
-    bad = [k for k in v if k in RESERVED_KEYS]
-    if bad: sys.exit(f"--extra may not set {', '.join(bad)}: the bench sets these itself on every request. "
-                     "Pass only sampling and thinking settings (temperature, top_p, top_k, chat_template_kwargs, reasoning_effort, ...).")
+    bad, odd = [k for k in v if k in RESERVED_KEYS], [k for k in v if k in REFUSED_KEYS]; only = "Pass only sampling and thinking settings (temperature, top_p, top_k, chat_template_kwargs, reasoning_effort, ...)."
+    if bad: sys.exit(f"--extra may not set {', '.join(bad)}: the bench sets these itself on every request. {only}")
+    if odd: sys.exit(f"--extra may not set {', '.join(odd)}: that would change what is measured. {only}")
+    if any(not re.fullmatch(r"[A-Za-z_][\w.-]*", k) for k in v): sys.exit("--extra: the name of a setting is one word, e.g. temperature")
     return v
+
+def with_preset(extra, preset="standard"):
+    """What goes with every request: the standard sampling settings, unless --extra brings sampling settings of its own (then only those) or the server's own are wanted."""
+    return dict(extra) if preset == "server" or any(k in SAMPLING_KEYS for k in extra) else {**STANDARD_SAMPLING, **extra}
+
+def _std(k, v): return k in STANDARD_SAMPLING and not isinstance(v, bool) and v == STANDARD_SAMPLING[k]      # to Python true is 1
+def preset_of(extra):
+    own = {k: v for k, v in extra.items() if k in SAMPLING_KEYS}
+    return "server" if not own else "standard" if len(own) == len(STANDARD_SAMPLING) and all(_std(k, v) for k, v in own.items()) else "custom"
+
+def js_num(v):
+    """A number as JavaScript writes it: both clients word the same setting alike."""
+    if isinstance(v, int) or (v.is_integer() and abs(v) < 1e21): return str(int(v))
+    m, _, e = repr(v).partition("e"); return m if not e else f"{decimal.Decimal(repr(v)):f}" if -7 < int(e) < 0 else f"{m}e{int(e):+d}"
+
+def not_standard(extra, reps, gen):
+    """In what a run departs from a standard one (SPEC 8), in words. The receipt keeps the list; its label and its card print it."""
+    out = []; say = lambda v: str(v).lower() if isinstance(v, bool) else js_num(v) if isinstance(v, (int, float)) else "set"
+    if reps != STANDARD_REPS: out.append(f"{reps} round{'' if reps == 1 else 's'} instead of {STANDARD_REPS}")
+    if gen != STANDARD_GEN: out.append(f"answers of {gen} tokens instead of {STANDARD_GEN}")
+    if preset_of(extra) == "server": out.append("sampling as the server sets it")
+    else:
+        out += [f"{k} {say(extra[k])}" for k in sorted(extra) if k in SAMPLING_KEYS and not _std(k, extra[k])]
+        left = [k for k in STANDARD_SAMPLING if k not in extra]
+        if left: out.append(" and ".join(left) + f" as the server sets {'it' if len(left) == 1 else 'them'}")
+    also = sorted(k for k in extra if k not in SAMPLING_KEYS and k not in THINKING_KEYS)
+    return out + ([f"also sent {', '.join(also)}"] if also else [])
 
 def extra_words(d, outer=""):
     """The same settings as words again, or None if one of them does not fit into a word."""
@@ -273,10 +316,11 @@ class Client:
                 "stream": True, "stream_options": {"include_usage": True}, "seed": seed}
         body.update(self.extra)
         req = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; gaps = []; text = []; vis = []; finish = None; rkey = None; burst = most = 0; idle = 0
+        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; done = False; gaps = []; text = []; vis = []; finish = None; rkey = None; burst = most = 0; idle = 0
         with urllib.request.urlopen(req, timeout=3600) as r:
             for raw, waited in _lines(r):
                 line = raw.decode("utf-8", "replace").strip(); idle += waited
+                if line == "data: [DONE]": done = True
                 if not line.startswith("data:") or line == "data: [DONE]": continue
                 ev = json.loads(line[5:])
                 usage = ev.get("usage") or usage; timings = ev.get("timings") or timings
@@ -294,7 +338,7 @@ class Client:
         cached = (timings or {}).get("cache_n")
         if cached is None: cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
         return {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"), "cached": cached,
-                "_usage_seen": usage is not None, "_cache_seen": cached is not None, "_rkey": rkey,
+                "_usage_seen": usage is not None, "_whole": bool(finish or done), "_cache_seen": cached is not None, "_rkey": rkey,
                 "t0": t0, "first": first, "last": last, "ttft_ms": None if first is None else round((first - t0) * 1000, 2),
                 "decode_s": None if first is None else last - first, "events": events, "max_burst": most, "finish": finish,
                 "gap_p50_ms": round(quant(gaps, .5) * 1000, 2) if gaps else None, "gap_p99_ms": round(quant(gaps, .99) * 1000, 2) if gaps else None,
@@ -388,7 +432,7 @@ MASKED_FIELDS = (("server", ("url", "model", "model_path")), ("hardware", ("serv
 def mask_receipt(rec, host, user=""):
     """Mask the fields of a receipt that hold addresses, paths or a server's error text, and only those: a 4-part version number is not an address.
     The model id is one of them: llama.cpp reports the weights' full path as the id, home folder and all."""
-    own = re.compile(r"(?i)([\\/])" + re.escape(user) + r"(?=[\\/\"'\s]|$)") if len(user) > 1 else None
+    ref = (rec.get("fidelity") or {}).get("reference"); own = re.compile(r"(?i)([\\/])" + re.escape(user) + r"(?=[\\/\"'\s]|$)") if len(user) > 1 else None
     def one(f, v): v = f(v, host); return own.sub(r"\1<user>", v) if own and isinstance(v, str) else v
     rec["reproduce"] = one(mask_args, rec.get("reproduce")); rec["model"] = one(mask, rec.get("model"))
     for blk, keys in MASKED_FIELDS:
@@ -398,6 +442,8 @@ def mask_receipt(rec, host, user=""):
         if isinstance(w, dict) and w.get("error"): rec["hardware"][part] = dict(w, error=one(mask_args, w["error"]))
     for c in (rec.get("integrity") or []) + (rec.get("conformance") or []):
         if "did not run" in str(c.get("detail")): c["detail"] = one(mask_args, c["detail"])
+        elif ref: c["detail"] = str(c.get("detail")).replace(ref, rec["fidelity"]["reference"])          # its name can be a path, and the sentences about it hold the name too
+    if ref and rec.get("void"): rec["void"] = [x.replace(ref, rec["fidelity"]["reference"]) for x in rec["void"]]
     for can in ("canary", "canary_concurrent"):
         c = rec.get(can) or {}
         for x in (c.get("items") or []) + (c.get("again") or []):
@@ -447,7 +493,10 @@ def doctor(url, extra, model=None, quiet=False):
         dr = random.Random(); m = cl.chat(f"[plimsoll doctor {nonce} a]\n" + gen_prompt("prose", dr)[0], 256, 1)
     except Exception as e:
         code = getattr(e, "code", None)
-        add("streaming chat completions", "blocked", NEEDS_KEY % code if code in (401, 403) else f"POST /v1/chat/completions failed: {str(e)[:160]}")
+        try: own = " ".join(e.read(400).decode("utf-8", "replace").split()) if code else ""
+        except Exception: own = ""
+        add("streaming chat completions", "blocked", NEEDS_KEY % code if code in (401, 403) else f"POST /v1/chat/completions failed: {str(e)[:160]}" + (f". The server says: {own[:240]}" if own else "")
+            + (f". If it does not know one of the settings sent along ({', '.join(extra)}), " + ("the standard ones can be left out with --preset server" if preset_of(extra) == "standard" else "take it out of --extra") if code in (400, 422) and extra else ""))
         return tell(info, cl, out, quiet)
     add("streaming chat completions", "ok" if m["events"] >= 2 else "blocked",
         f"{m['events']} streamed deltas" + ("" if m["events"] >= 2 else " — TTFT and decode cannot be separated"))
@@ -1044,7 +1093,7 @@ class Run:
         self.a = a; self.rows = []; self.void = []; self.flags = []
         self.info = discover(a.url)
         model = a.model or self.info["model"] or "default"
-        self.cl = Client(a.url, model, parse_extra(a.extra))
+        self.cl = Client(a.url, model, with_preset(parse_extra(a.extra), a.preset))
         self.conf = doctor(a.url, self.cl.extra, model)
         if self.conf["blocked"]: sys.exit("doctor: this endpoint cannot carry a Plimsoll receipt (see BLOCKED above); nothing was measured.")
         self.limit = a.max_depth or self.info.get("ctx_limit") or 32768
@@ -1092,23 +1141,23 @@ class Run:
     def measure(self, cell, rep, content, max_tokens, seed, target=None):
         m = self.cl.chat(content, max_tokens, seed)
         m.update(cell=cell["id"], kind=cell["kind"], target_depth=target, rep=rep)
-        m["flag"] = None
+        bad = m["flags"] = []; m["flag"] = None                                  # flags: everything that is wrong with this row; flag: the gravest of them
         if (m["completion_tokens"] or 0) > max_tokens: m["overcount"] = True      # more tokens reported than were asked for
         if cell["kind"] == "decode" and rep == 0: m["out_text"] = m["_text"]     # one whole answer a cell is kept, so the output can be read and audited
         if target and target >= 1000 and m["prompt_tokens"] and abs(m["prompt_tokens"] - target) / target > 0.03:
-            m["flag"] = "depth-miss"; self.tpw *= (m["prompt_tokens"] - self.overhead) / max(1, target - self.overhead)
+            bad.append("depth-miss"); self.tpw *= (m["prompt_tokens"] - self.overhead) / max(1, target - self.overhead)
         if cell["kind"] in ("prefill", "ttft"):
             m["read_tokens"], why = cold_read(m["prompt_tokens"], m["cached"], self.opening)
-            if why: m["flag"] = why
+            if why: bad.append(why)
             elif (m["cached"] or 0) > FREE_REUSE: m["note"] = "opening-reused"
         if cell["kind"] in ("prefill", "ttft") and not m["_cache_seen"]: m["note"] = "cache-unverified"
         if cell["kind"] == "decode" and len(m["_text"]) >= 400: m["out_sha"] = hashlib.sha256(m["_text"].encode("utf-8", "replace")).hexdigest()[:16]
         if cell["kind"] == "decode": m["thinking"] = len(m["_text"]) > len(m["_visible"])      # the server streamed reasoning, whatever the settings asked for
-        if cell["kind"] in ("decode", "conc"):
+        if cell["kind"] == "decode":
             ok = (m["completion_tokens"] or 0) >= 0.75 * max_tokens and m["decode_s"]
             m["tok_s"] = round((m["completion_tokens"] - 1) / m["decode_s"], 2) if ok else None
-            if not ok: m["flag"] = m["flag"] or "short"
-            if degenerate(m["_text"]): m["flag"] = "degenerate"
+            if not ok: bad.append("short")
+            if degenerate(m["_text"]): bad.append("degenerate")
             m["tokens_per_event"] = round(m["completion_tokens"] / m["events"], 3) if m["events"] and m["completion_tokens"] else None
             if self.sampler and m["first"] is not None:
                 w = self.sampler.window(m["first"], m["last"])
@@ -1121,8 +1170,8 @@ class Run:
             if own and read and m["ttft_ms"]: m["wait_ms"] = round(m["ttft_ms"] - read / own * 1000, 1)
         m["zlib_ratio"] = round(len(zlib.compress(m["_text"].encode())) / max(1, len(m["_text"].encode())), 3) if len(m["_text"]) >= 400 else None
         for k in ("_text", "_visible", "t0", "first", "last", "_usage_seen", "_cache_seen", "_rkey"): m.pop(k, None)
-        self.rows.append(m)
-        log(f"{cell['id']:<22} rep {rep}  depth {m['prompt_tokens']}  {m.get('tok_s') or m.get('ttft_ms')}  {m['flag'] or ''}")
+        m["flag"] = gravest(bad); self.rows.append(m)
+        log(f"{cell['id']:<22} rep {rep}  depth {m['prompt_tokens']}  {m.get('tok_s') or m.get('ttft_ms')}  {', '.join(bad)}")
         return m
 
     def integrity(self, ref=None):
@@ -1260,30 +1309,50 @@ class Run:
         out["shown"] = n("pass") + n("altered") >= 3                             # enough echoes came back to say something about the server
         return out
 
+    def burst(self, c, seeds):
+        """One round of a level: c different prompts at the same moment. "why" says why a round does not count, by the rules for one user (SPEC 3)."""
+        self.settle(); words = self.words_for(1024); rows = [None] * c; barrier = threading.Barrier(c); qs = [gen_prompt("prose", self.r)[0] for _ in range(c)]
+        def one(i):
+            content = self.prompt(f"conc c{c} r{seeds % 5} s{i} {time.time_ns():x}", words, 9000 + 100 * seeds + i, qs[i])
+            barrier.wait()
+            try: rows[i] = self.cl.chat(content, CONC_GEN, 9000 + 100 * seeds + i)
+            except Exception as e: rows[i] = {"error": str(e)}
+        ts = [threading.Thread(target=one, args=(i,)) for i in range(c)]; [t.start() for t in ts]; [t.join() for t in ts]
+        good = [r for r in rows if r.get("first") is not None and r["_whole"]]      # one that breaks off in the middle is no answer
+        if not good: return {"streams": [], "short": 0, "degenerate": 0, "why": NO_ANSWER}
+        sent = min(r["first"] - r["ttft_ms"] / 1000 for r in good)
+        sha = lambda t: hashlib.sha256(t.encode("utf-8", "replace")).hexdigest()[:16] if len(t) >= 400 else None
+        streams = [[round((r["first"] - sent) * 1000, 2), round((r["last"] - sent) * 1000, 2), r["completion_tokens"] or 0, round(r["ttft_ms"], 2), r["cached"], sha(r["_text"])] for r in good]
+        out = {"streams": streams, "short": sum(s[2] < 0.75 * CONC_GEN for s in streams), "degenerate": sum(degenerate(r["_text"]) for r in good)}; total = users_raw(streams)["aggregate_tok_s"]
+        out["why"] = round_why(c, out)
+        if self.sampler and total:
+            w = self.sampler.window(min(r["first"] for r in good), max(r["last"] for r in good))
+            if w: out["gpu"] = w; out["tok_per_joule"] = round(total / w["power_w"], 4) if w["power_w"] else None
+        return out
+
     def concurrency(self):
-        out = []; words = self.words_for(1024)
-        for c in [x for x in CONC_GRID if x <= self.a.max_conc]:
-            self.settle(); rows = [None] * c; barrier = threading.Barrier(c); qs = [gen_prompt("prose", self.r)[0] for _ in range(c)]
-            def one(i):
-                q = qs[i]; content = self.prompt(f"conc c{c} s{i} {time.time_ns():x}", words, 9000 + i, q)
-                barrier.wait()
-                try: rows[i] = self.cl.chat(content, 256, 9000 + i)
-                except Exception as e: rows[i] = {"error": str(e)}
-            ts = [threading.Thread(target=one, args=(i,)) for i in range(c)]; [t.start() for t in ts]; [t.join() for t in ts]
-            good = [r for r in rows if r.get("first") is not None]
-            if not good: out.append({"c": c, "error": "no stream produced tokens"}); break
-            t0, t1 = min(r["first"] for r in good), max(r["last"] for r in good); sent = min(r["first"] - r["ttft_ms"] / 1000 for r in good)
-            streams = [[round((r["first"] - sent) * 1000, 2), round((r["last"] - sent) * 1000, 2), r["completion_tokens"] or 0, round(r["ttft_ms"], 2)] for r in good]
-            row = {"c": c, **users_row(streams), "errors": c - len(good), "degenerate": sum(degenerate(r["_text"]) for r in good), "streams": streams}
-            if row["aggregate_tok_s"] is None: out.append({"c": c, "error": "no time could be measured"}); break
-            if self.sampler:
-                w = self.sampler.window(t0, t1)
-                if w: row["gpu"] = w; row["tok_per_joule"] = round(row["aggregate_tok_s"] / w["power_w"], 4) if w["power_w"] else None
-            row["flag"] = "serialised" if row["overlapping"] < c else None
-            out.append(row); log(f"conc {c:>3}: aggregate {row['aggregate_tok_s']}  per-user {row['per_user_tok_s']}  ttft p50 {row['ttft_p50_ms']} ms  overlap {row['overlapping']}/{c}")
-            if row["degenerate"]: self.void.append(f"degenerate output at concurrency {c}")
+        """SPEC 3. Each level is the middle of three rounds. A round that does not count, or in which a request got no answer, is asked again, twice at most; the curve goes up until more users bring nothing more."""
+        out = []
+        for li, c in enumerate(x for x in CONC_GRID if x <= self.a.max_conc):
+            rounds = []
+            while len(rounds) < CONC_MOST:
+                r = self.burst(c, 5 * li + len(rounds)); rounds.append(r); lost = c - len(r["streams"])
+                if r["why"] or lost: log(f"conc {c:>3}: round {len(rounds)}" + (f" does not count, {r['why']}" if r["why"] else f", {lost} without an answer"))
+                timed = [r for r in rounds if not r["why"]]; full = sum(len(r["streams"]) == c for r in timed)
+                if full == CONC_ROUNDS or (len(timed) == CONC_ROUNDS and not full) or (len(rounds) == 2 and not timed): break
+            if sum(r.get("degenerate", 0) > 0 for r in rounds) > 1: self.void.append(f"degenerate output at concurrency {c} (again after its one re-run)")
+            if len(timed) < 2:
+                out.append({"c": c, "error": rounds[-1]["why"] or next(r["why"] for r in rounds if r["why"]), "of": len(rounds), "rounds": rounds}); log(f"conc {c:>3}: no reading, {out[-1]['error']}")
+                seen = [r["streams"] for r in rounds if r["why"] not in (NO_ANSWER, NO_TIME)]      # no reading, but they show whether more users could bring anything
+                if not seen or (c > 1 and max(map(at_once, seen)) <= 1) or med([med([s[3] for s in x]) for x in seen]) > 30000: break
+                continue
+            row = {"c": c, **level_row(c, rounds), "degenerate": sum(r["degenerate"] for r in rounds)}
+            if self.sampler: row["tok_per_joule"] = med([r.get("tok_per_joule") for r in counted(c, rounds)])
+            row["flag"] = None if row["overlapping"] >= c else "serialised" if row["overlapping"] <= 1 else "not all at once"; row["rounds"] = rounds
+            last = next((r for r in reversed(out) if "error" not in r), None); out.append(row)
+            log(f"conc {c:>3}: aggregate {row['aggregate_tok_s']}  per-user {row['per_user_tok_s']}  ttft p50 {row['ttft_p50_ms']} ms  overlap {row['overlapping']}/{c}  ({row['n']} of {row['of']} rounds)")
             if c > 1 and row["overlapping"] <= 1: break        # one stream at a time (a single-slot server): higher levels would only queue
-            if row["ttft_p50_ms"] > 30000 or (len(out) > 1 and row["aggregate_tok_s"] < out[-2]["aggregate_tok_s"] * 0.97): break
+            if row["ttft_p50_ms"] > 30000 or (last and row["aggregate_tok_s"] < last["aggregate_tok_s"] * 0.97): break
         return out
 
     def soak(self, seconds):
@@ -1309,7 +1378,7 @@ class Run:
             m, q1, q3 = med(v), quant(v, .25), quant(v, .75)
             o = {"id": c["id"], "kind": c["kind"], "cls": c.get("cls"), "metric": key, "median": None if m is None else round(m, 2),
                  "iqr": None if m is None else [round(q1, 2), round(q3, 2)], "n": len(use), "of": len(rs),
-                 "depth": med([r["prompt_tokens"] for r in rs]), "flags": sorted({r["flag"] for r in rs if r["flag"]}),
+                 "depth": med([r["prompt_tokens"] for r in rs]), "flags": sorted({f for r in rs for f in r["flags"]}),
                  "notes": sorted({r["note"] for r in rs if r.get("note")})}
             if c["kind"] == "decode":
                 o["tok_per_joule"] = med([r.get("tok_per_joule") for r in use])
@@ -1327,7 +1396,7 @@ class Run:
         if a.fidelity_ref:                                                    # read and checked before anything is measured: a wrong path must not cost a finished run
             try: ref = json.load(open(a.fidelity_ref, encoding="utf-8")); n_ = len(fid_probes(fid_text()))
             except (OSError, ValueError) as e: sys.exit(f"--fidelity-ref cannot be used: {e}. Nothing was measured.")
-            if not isinstance(ref, dict) or ref.get("n") != n_ or len(ref.get("answers") or []) != n_ or not ref.get("text_sha"): sys.exit("--fidelity-ref is not a reference for this probe text. Nothing was measured.")
+            if not isinstance(ref, dict) or ref.get("n") != n_ or len(ref.get("answers") or []) != n_ or ref.get("text_sha") != fid_sha(fid_text()): sys.exit("--fidelity-ref is not a reference for this probe text. Nothing was measured.")
         log(f"plimsoll {RELEASE} · {self.info.get('engine')} {self.info.get('engine_build') or ''} · {self.cl.model} · ctx limit {self.limit} · tier {a.tier}")
         hw = None
         if self.info["loopback"] and not a.no_hw:
@@ -1360,33 +1429,25 @@ class Run:
         for s in [x for x in summ if x["noisy"] or "degenerate" in x["flags"]]:  # one re-run of a noisy cell, or of one where a rep looped; then report it as it is
             deg = "degenerate" in s["flags"]
             c = next(x for x in cells if x["id"] == s["id"]); log(f"re-running {'cell with a degenerate rep' if deg else 'noisy cell'} {c['id']}")
-            first_pass.append({"cell": c["id"], "why": "degenerate" if deg else "noisy", "rows": [r for r in self.rows if r["cell"] == c["id"]]})   # counts for nothing, and stays in the receipt
+            first_pass.append({"cell": c["id"], "why": "degenerate" if deg else "noisy", "rows": [r for r in self.rows if r["cell"] == c["id"]]})   # no reading comes from it. It stays in the receipt, and what voids a run voids it here too
             self.rows = [r for r in self.rows if r["cell"] != c["id"]]
             for rep in range(a.reps): self.do(c, rep)
             if deg:
                 for r in self.rows:
                     if r["cell"] == c["id"] and not r.get("note"): r["note"] = "re-run: the first pass had a degenerate rep"
         summ = self.summarise(cells)
-        seen = {}                                                             # replay check: different prompts can never give the same long output
-        for r in self.rows:
-            if r.get("out_sha"): seen.setdefault(r["out_sha"], []).append(f"{r['cell']} r{r['rep']}")
-        dup = [v for v in seen.values() if len(v) > 1]
-        if dup: self.void.append("identical outputs for different prompts (replayed or cached generation): " + "; ".join(" = ".join(v) for v in dup[:3]))
-        over = sorted({r["cell"] for r in self.rows if r.get("overcount")})
-        if over: self.void.append("more generated tokens reported than were asked for in " + ", ".join(over))
         fid = None
         if ref:
             try: fid = fid_compare(fid_run(a.url, self.cl.model, log_every=0), ref)
             except Exception as e: fid = {"error": f"the check did not run: {e}"[:160]}     # e.g. no /v1/completions: the measured run still stands
-            log(f"fidelity: {fid.get('error') or fid.get('void') or str(fid['same_top']) + ' % same top token as ' + str(fid['reference'])}")
         integ = self.integrity(ref)
-        if fid and fid.get("error"): integ.append({"rule": "same next token as the reference", "status": "weakened", "detail": fid["error"]})
+        if fid: integ.append({"rule": "same next token as the reference", "status": "void" if fid.get("void") else "weakened" if fid.get("error") or fid.get("unsure") else "ok",
+                              "detail": fid.get("error") or fid.get("unsure") or f"{fid['same_top']} % of {fid['n']} next tokens are those of {fid['reference']}" + (f": {fid['void']}" if fid.get("void") else "")})
         for c in integ:
             log(f"integrity: {c['rule']}: {c['status']} ({c['detail']})")
             if c["status"] == "void": self.void.append(f"{c['rule']}: NOT SO ({c['detail']})")
         for s in summ:
             if "degenerate" in s["flags"]: self.void.append(f"degenerate output in {s['id']} (again after its one re-run)")
-            if "cached" in s["flags"] and s["n"] < s["of"]: self.void.append(f"cold prefill served from cache in {s['id']}")
         conc = soak = conc_can = None
         if a.tier == "full":
             conc = self.concurrency()
@@ -1395,6 +1456,7 @@ class Run:
             if conc_can["pass"] is False: self.void.append("echo canary failed under concurrency")
             if conc_can["refused"]: log(f"  {conc_can['refused']} of {conc_can['of']} concurrent requests were refused by the server (counted apart, not as wrong answers)")
             conc_can["concurrency"] = len(conc_can["items"])
+        self.void += breaches({"rows": self.rows, "first_pass": first_pass, "concurrency": conc, "calibration": {"opening_tokens": self.opening}})
         if a.soak: soak = self.soak(a.soak)
         if self.sampler: self.sampler.stop()
         gd = [r["gpu"] for r in self.rows if r.get("kind") == "decode" and r.get("gpu")]
@@ -1402,8 +1464,8 @@ class Run:
             ck = {k2: [g[k2] for g in gd if g.get(k2) is not None] for k2 in ("sm_mhz", "mem_mhz")}
             hw["clocks_decode"] = {k2: [min(v), max(v)] for k2, v in ck.items() if v}
         rec = {"plimsoll": SPEC, "release": RELEASE, "client": "cli", "client_sha": CLIENT_SHA, "tier": a.tier, "started": started, "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-               "workload_sha": WORKLOAD_SHA, "server": self.info, "model": self.cl.model, "request_extra": self.cl.extra,
-               "generated_tokens": a.gen, "reps": a.reps, "calibration": {"overhead_tokens": self.overhead, "opening_tokens": self.opening, "tokens_per_word": round(self.tpw, 4)},
+               "workload_sha": WORKLOAD_SHA, "server": self.info, "model": self.cl.model, "request_extra": self.cl.extra, "request_preset": preset_of(self.cl.extra),
+               "not_standard": not_standard(self.cl.extra, a.reps, a.gen) or None, "generated_tokens": a.gen, "reps": a.reps, "calibration": {"overhead_tokens": self.overhead, "opening_tokens": self.opening, "tokens_per_word": round(self.tpw, 4)},
                "hardware": hw or ({"source": "self-declared", "text": declared} if declared else {"source": "none"}),
                "hardware_declared": declared, "canary": can, "canary_concurrent": conc_can, "cells": summ, "concurrency": conc,
                "soak": soak, "order": order, "rows": self.rows, "first_pass": first_pass, "void": self.void or None,
@@ -1442,13 +1504,61 @@ def clump(r):
     """The share of an answer that came at one moment (within 1 ms). Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several."""
     return r["max_burst"] / r["events"] if r["max_burst"] * (r["completion_tokens"] or 0) / r["events"] > 32 else 0
 
+def users_raw(streams):
+    """What the streams of one round come to. A stream is [its first token, its last token, how many tokens, its wait for the first token, how many tokens of its prompt
+    were known already, the checksum of a long answer]; the times are ms, the first two after the round's first request. The receipt keeps them, so that verify can work it out again."""
+    t0, t1 = min(s[0] for s in streams), max(s[1] for s in streams); wait, n = [s[3] for s in streams], sum(s[2] for s in streams)
+    return {"aggregate_tok_s": n / (t1 - t0) * 1000 if t1 > t0 else None, "per_user_tok_s": med([(s[2] - 1) / (s[1] - s[0]) * 1000 for s in streams if s[1] > s[0] and s[2] > 1]),
+            "end_to_end_tok_s": n / t1 * 1000 if t1 > 0 else None, "ttft_p50_ms": med(wait), "ttft_p99_ms": quant(wait, .99)}
+
+def at_once(streams):
+    """The most streams that ran at one moment. It is reached when one of them begins, so those moments are enough. One that ends just then is over."""
+    return max(1 + sum(o is not s and o[0] <= s[0] < o[1] for o in streams) for s in streams)
+
+NO_ANSWER, NO_TIME = "no stream produced tokens", "no time could be measured"
+def round_why(c, r):
+    """Why a round of a level does not count, by the rules for one user (SPEC 3), or None. The runner asks this once and verify asks it again."""
+    s = r["streams"]
+    if not s: return NO_ANSWER
+    if users_raw(s)["aggregate_tok_s"] is None: return NO_TIME
+    if not any(x[2] for x in s): return "the server does not say how many tokens it wrote"
+    if (r.get("worker_lag_ms") or 0) > 100: return "the browser stalled"         # these two: the web runner only
+    if (r.get("pieces") or 0) > 0.06: return "the text came in large pieces"
+    if r["degenerate"]: return "an answer went in circles"
+    return "answers ended early" if sum(x[2] < 0.75 * CONC_GEN for x in s) > c / 8 else None
+
+def counted(c, rounds):
+    """The rounds that a level is read from: those in which every request got an answer. Where there are not two of them, the first three that could be timed:
+    a server that turns the sixth user away does so each time, and then that belongs to its reading."""
+    timed = [r for r in rounds if not r.get("why")]; full = [r for r in timed if len(r["streams"]) == c]; return full if len(full) > 1 else timed[:CONC_ROUNDS]
+
+def level_row(c, rounds):
+    """One level of the concurrency curve: the middle of its rounds that count, and how many those are. Errors: the most requests of a round that got no answer."""
+    use = [r["streams"] for r in counted(c, rounds)]; each = [users_raw(s) for s in use]; most = sorted(at_once(s) for s in use)
+    mid = {k_: med([e[k_] for e in each]) for k_ in each[0]}
+    return {**{k_: None if v is None else round(v, 1) for k_, v in mid.items()}, "overlapping": most[(len(most) - 1) // 2], "errors": max(c - len(s) for s in use), "n": len(use), "of": len(rounds)}
+
 def users_row(streams):
-    """What the streams of one level of the concurrency curve come to. A stream is [its first token, its last token, how many tokens, its wait for the first
-    token]; the times are ms, the first two after the level's first request. The receipt keeps them, so that verify can work the level out again."""
-    t0, t1, end = min(s[0] for s in streams), max(s[1] for s in streams), min(s[1] for s in streams); wait = [s[3] for s in streams]
-    per = [(s[2] - 1) / (s[1] - s[0]) * 1000 for s in streams if s[1] > s[0] and s[2] > 1]
-    return {"aggregate_tok_s": round(sum(s[2] for s in streams) / (t1 - t0) * 1000, 1) if t1 > t0 else None, "per_user_tok_s": round(med(per), 1) if per else None,
-            "ttft_p50_ms": round(med(wait), 1), "ttft_p99_ms": round(quant(wait, .99), 1), "overlapping": sum(s[0] < end for s in streams)}
+    """A level as release 0.2.2 measured it: one round, and "overlapping" only counts who began before the first one ended."""
+    end = min(s[1] for s in streams)
+    return {**{k_: None if v is None else round(v, 1) for k_, v in users_raw(streams).items() if k_ != "end_to_end_tok_s"}, "overlapping": sum(s[0] < end for s in streams)}
+
+def breaches(rec):
+    """What voids a run however often it is measured again (SPEC 6): a prompt that was known already, more tokens reported than were asked for, one answer to two prompts.
+    So every row counts, those of a first pass and of a round that was not used too."""
+    opening = (rec.get("calibration") or {}).get("opening_tokens") or 0; known, over, seen = {}, {}, {}
+    def look(cid, first, name, cold, extra, sha):
+        for bag, hit in ((known, cold), (over, extra)):
+            if hit: bag[cid] = bag.get(cid, True) and first                    # True: in the first pass only
+        if sha: seen.setdefault(sha, []).append(name)
+    for r, first in [(r, False) for r in rec["rows"]] + [(r, True) for p in rec.get("first_pass") or [] for r in p["rows"]]:
+        look(r["cell"], first, f"{r['cell']} r{r['rep']}" + (" (first pass)" if first else ""), r.get("kind") in ("ttft", "prefill") and cold_read(None, r.get("cached"), opening)[1], r.get("overcount"), r.get("out_sha"))
+    for row in rec.get("concurrency") or []:
+        for n, rd in enumerate(row.get("rounds") or []):
+            for i, s in enumerate(rd["streams"]): look(f"users_{row['c']}", False, f"users_{row['c']} r{n} s{i}", cold_read(None, s[4], opening)[1], s[2] > CONC_GEN, s[5])
+    names = lambda bag: [cid + (" (first pass)" if first else "") for cid, first in bag.items()]; dup = [v for v in seen.values() if len(v) > 1]
+    return (["identical outputs for different prompts (replayed or cached generation): " + "; ".join(" = ".join(v) for v in dup[:3])] if dup else []) + \
+        (["more generated tokens reported than were asked for in " + ", ".join(names(over))] if over else []) + [f"cold prefill served from cache in {x}" for x in names(known)]
 
 def cell(rec, cid): return next((c for c in rec["cells"] if c["id"] == cid), None)
 
@@ -1501,6 +1611,7 @@ def label(rec):
     if top and top["ratio"] > 1:
         why = "drafter" if rl.get("speculation_in_argv") else "declared" if rl.get("speculation_declared") else "bursts" if top["status"] == "speculative" else "unexplained"
         parts.append(f"{top['ratio']:.1f}x memory ceiling ({why})")
+    if rec.get("not_standard"): parts.append("not standard: " + ", ".join(rec["not_standard"]))
     parts.append(f"canary {rec['canary']['passed']}/{rec['canary']['of']}")
     if rec.get("void"): parts.append("VOID")
     if rec.get("receipt_sha"): parts.append("#" + rec["receipt_sha"][:6])
@@ -1522,7 +1633,7 @@ def table(folder, tier=None):
         over = max([c["ratio"] for c in rl.get("cells") or []] or [0])
         wt = (wa.get("precision") or "") + (", " + wa["loaded_as"] if wa.get("loaded_as") else "")
         rows.append([gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), re.split(r"[\\/]", str(rec["model"]))[-1] + (f" ({wt})" if wt else ""),
-                     rec.get("tier") + (" web" if rec.get("client") == "web" else ""),
+                     rec.get("tier") + (" web" if rec.get("client") == "web" else "") + (", not standard" if (rec["not_standard"] if "not_standard" in rec else not_standard(rec.get("request_extra") or {}, rec.get("reps"), rec.get("generated_tokens"))) else ""),
                      f"{dec[0]['median']:.0f}" if dec else "", f"{dec[-1]['median']:.0f} @{k(dec[-1]['depth'])}" if len(dec) > 1 else "",
                      f"{k(pre[-1]['median'])} @{k(pre[-1]['depth'])}" if pre else "", f"{tt['median']:.0f} ms" if tt and tt["median"] else "",
                      f"{over:.2f}×" if rl.get("checked") else "not checked", "VOID" if rec.get("void") else f"{rec['canary']['passed']}/{rec['canary']['of']}",
@@ -1569,11 +1680,21 @@ def verify(path):
         m = med([r.get(c["metric"]) for r in use])
         if (m is None) != (c["median"] is None) or (m is not None and abs(m - c["median"]) > 0.006):   # not rounded first: of 510.155 the browser makes 510.16 and Python 510.15
             print(f"MISMATCH {c['id']}: stored {c['median']} recomputed {m}"); ok = False
-    for r in rec.get("concurrency") or []:                                   # several users: from the streams, which receipts carry since release 0.2.2
-        if not r.get("streams"): continue
-        again = dict(users_row(r["streams"]), errors=r["c"] - len(r["streams"]))
+    for r in rec.get("concurrency") or []:                                   # several users: from the streams, which receipts carry since release 0.2.2, and since 0.2.3 in rounds
+        for i, x in enumerate(r.get("rounds") or [], 1):                      # why a round was left out has to follow from the round
+            why = round_why(r["c"], x)
+            if (x.get("why") or None) != why: print(f"MISMATCH {r['c']} users: round {i} stored {x.get('why') or None} recomputed {why}"); ok = False
+        if r.get("error") and len(counted(r["c"], r.get("rounds") or [])) > 1: print(f"MISMATCH {r['c']} users: no reading stored, though two rounds count"); ok = False
+        if r.get("error") or not (r.get("rounds") or r.get("streams")): continue
+        again = level_row(r["c"], r["rounds"]) if r.get("rounds") else dict(users_row(r["streams"]), errors=r["c"] - len(r["streams"]))
         off = [k_ for k_, v in again.items() if (v is None) != (r.get(k_) is None) or (v is not None and abs(v - r[k_]) > 0.11)]   # the browser rounds halves up, Python to the even neighbor
         if off: print(f"MISMATCH {r['c']} users: " + ", ".join(f"{k_} stored {r.get(k_)} recomputed {again[k_]}" for k_ in off)); ok = False
+    now = [int(x) for x in re.findall(r"\d+", str(rec.get("release") or ""))[:3]] >= [0, 2, 3]
+    if now and "not_standard" not in rec: print("MISSING not_standard: every receipt since release 0.2.3 has it"); ok = False
+    if now and any("rounds" not in r for r in rec.get("concurrency") or []): print("MISSING rounds: every level with several users has them since release 0.2.3"); ok = False
+    if "not_standard" in rec:                                                 # what is not standard has to be named
+        a, b = [list(x or []) for x in (rec["not_standard"], not_standard(rec.get("request_extra") or {}, rec.get("reps"), rec.get("generated_tokens")))]
+        if a != b: print(f"MISMATCH what is not standard: stored {', '.join(a) or 'nothing'} recomputed {', '.join(b) or 'nothing'}"); ok = False
     rl = rec.get("roofline") or {}
     if rl.get("checked"):                                                     # re-grade the ceiling from the receipt's own hardware + weights
         again = roofline(rec, rl["bandwidth_gbs"] if rl["bandwidth_source"] == "--bandwidth-gbs" else None, rl.get("speculation_declared", False))
@@ -1581,6 +1702,9 @@ def verify(path):
             print("ROOFLINE MISMATCH: stored grades differ from a re-grade"); ok = False
         if any(c["status"] == "void" for c in again["cells"]) and not rec.get("void"):
             print("ROOFLINE: a decode cell is over the ceiling unexplained, but the receipt is not VOID"); ok = False
+    if not rec.get("void"):                                                   # what no later pass makes good must have voided it
+        fid = rec.get("fidelity") or {}; other = fid.get("void") if fid.get("steady") is not False or (fid.get("same_top") or 0) < 20 else None      # release 0.2.2 found this out and voided nothing. It also wrote it where the server answers differently each time
+        for x in breaches(rec) + ([f"same next token as the reference: NOT SO ({other})"] if other else []): print(f"NOT MARKED VOID: {x}"); ok = False
     if rec.get("label") and not same_label(rec): print(f"LABEL MISMATCH: the receipt gives\n  {label(rec)}\nand its label says\n  {rec['label']}"); ok = False
     print("receipt verifies" if ok else "receipt does NOT verify"); return ok
 
@@ -1643,13 +1767,14 @@ def card(path, out_html=None, png=True, scale=2):
 FID_REPEAT = 8
 FID_SAMPLING = {"temperature": 0, "top_k": 1, "top_p": 1, "min_p": 0, "repeat_penalty": 1, "frequency_penalty": 0, "presence_penalty": 0, "seed": 1}
 
+def fid_sha(text): return hashlib.sha256(text.encode()).hexdigest()[:16]
 def fid_text(): return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fidelity", "text.txt"), encoding="utf-8").read()
 
 def fid_probes(text):
     """The prefixes of the text, one per cut in fidelity/probes.json (frozen, so the browser runner and this one send the same bytes).
     Each ends at its cut and starts at the first line break inside its last ctx characters."""
     spec = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fidelity", "probes.json"), encoding="utf-8"))
-    if spec["text_sha"] != hashlib.sha256(text.encode()).hexdigest()[:16]: raise SystemExit("fidelity/probes.json was made for a different text")
+    if spec["text_sha"] != fid_sha(text): raise SystemExit("fidelity/probes.json was made for a different text")
     out = []
     for cut in spec["cuts"]:
         a = cut - spec["ctx"]; nl = text.find("\n", a, a + 200)
@@ -1668,7 +1793,7 @@ def fid_run(url, model=None, log_every=100):
         if log_every and (i + 1) % log_every == 0: log(f"fidelity probe {i + 1}/{len(probes)}")
     again = [[fid_ask(url, model, p) for _ in range(2)] for p in probes[:FID_REPEAT]]
     steady = all(a == ans[i] and b == ans[i] for i, (a, b) in enumerate(again))     # greedy decoding answers the same every time
-    return {"plimsoll_fidelity": 1, "text_sha": hashlib.sha256(text.encode()).hexdigest()[:16], "n": len(ans), "model_id": model,
+    return {"plimsoll_fidelity": 1, "text_sha": fid_sha(text), "n": len(ans), "model_id": model,
             "steady": steady, "seconds": round(time.time() - t0, 1), "answers": ans}
 
 def fid_tokens_per_word(url, model):
@@ -1678,11 +1803,13 @@ def fid_tokens_per_word(url, model):
     return round((p1 - p0) / 3000, 4)
 
 def fid_compare(run, ref):
-    if run["text_sha"] != ref["text_sha"] or run["n"] != ref["n"]: return {"void": "the reference was made from a different probe text"}
+    """void: the words are another model's. unsure: nothing can be said. A server that answers differently each time may still be the right model, drawing its words
+    by chance as it was told to: then only a share that no such draw explains is void."""
+    if run["text_sha"] != ref["text_sha"] or run["n"] != ref["n"]: return {"unsure": "the reference was made from a different probe text"}
     same = sum(a == b for a, b in zip(run["answers"], ref["answers"])); p = same / run["n"]
     out = {"reference": ref.get("name"), "n": run["n"], "same": same, "same_top": round(100 * p, 2), "se": round(100 * (p * (1 - p) / run["n"]) ** 0.5, 2), "steady": run["steady"]}
-    if not run["steady"]: out["void"] = "the server gave different answers to the same greedy request, so its sampling settings are not the probe's"
-    elif p < 0.5: out["void"] = "under half the answers match: this does not look like the reference's model"
+    if p < (0.5 if run["steady"] else 0.2): out["void"] = f"under {'half' if run['steady'] else 'a fifth of'} the answers match: this does not look like the reference's model"
+    elif not run["steady"]: out["unsure"] = f"{out['same_top']} % of {run['n']} next tokens are the reference's, but the server gave different answers to the same greedy request, so its sampling settings are not the probe's"
     return out
 
 
@@ -1697,9 +1824,11 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--url", required=True); r.add_argument("--model")
-    r.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE", help="settings sent with every request, for sampling and thinking: temperature=1.0 top_p=0.95 top_k=20 chat_template_kwargs.enable_thinking=false. JSON works too. Hold them fixed across anything you compare.")
+    r.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE", help="settings sent with every request, for sampling and thinking: temperature=0.7 top_p=0.9 chat_template_kwargs.enable_thinking=false. JSON works too. With sampling settings of your own only those are sent, otherwise the standard ones too (--preset). Hold them fixed across anything you compare.")
+    r.add_argument("--preset", choices=["standard", "server"], default="standard", help="sampling settings when --extra has none: temperature 1.0, top_p 0.95, top_k 20 (standard), or nothing, so that the server's own hold (server)")
     r.add_argument("--tier", choices=["quick", "full"], default="quick")
-    r.add_argument("--reps", type=int, default=5); r.add_argument("--gen", type=int, default=512)
+    r.add_argument("--reps", type=int, default=STANDARD_REPS, help="rounds for one user (default 5; the label and the card name any other number)")
+    r.add_argument("--gen", type=int, default=STANDARD_GEN, help="tokens an answer (default 512; the label and the card name any other number)")
     r.add_argument("--max-depth", type=int); r.add_argument("--max-conc", type=int, default=64)
     r.add_argument("--canary-tokens", type=int, default=4096); r.add_argument("--soak", type=int, default=0)
     r.add_argument("--gpus", help="GPU indices to read and sample, e.g. 0,1 (default all). AMD on Linux: the N of /sys/class/drm/cardN")
@@ -1710,10 +1839,10 @@ def main():
     r.add_argument("--weights", help="path to the weights file/dir, when the server's argv does not show it")
     r.add_argument("--bandwidth-gbs", type=float, help="peak memory bandwidth of the GPUs serving, if not in the NVIDIA/AMD spec table")
     r.add_argument("--no-mask", action="store_true", help="keep the names and addresses of your network and of your home folder in the receipt (by default they are hidden as far as they can be recognized; keys and tokens are always hidden)")
-    r.add_argument("--fidelity-ref", help="a reference file for this model (fidelity/refs/): adds the same-top-token check and the tokenizer check")
+    r.add_argument("--fidelity-ref", help="a reference file for this model (fidelity/refs/): adds the same-top-token check and the tokenizer check. Under half the tokens the same: VOID")
     r.add_argument("--out", default=None)
     v = sub.add_parser("verify"); v.add_argument("receipt")
-    dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE")
+    dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE"); dr.add_argument("--preset", choices=["standard", "server"], default="standard")
     tb = sub.add_parser("table"); tb.add_argument("folder"); tb.add_argument("--tier", choices=("quick", "full"), help="only receipts of this tier")
     wk = sub.add_parser("workload"); wk.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "workload.json"))
     cd = sub.add_parser("card"); cd.add_argument("receipt"); cd.add_argument("--out"); cd.add_argument("--no-png", action="store_true"); cd.add_argument("--scale", type=int, default=2)
@@ -1731,7 +1860,7 @@ def main():
         if a.ref: print(json.dumps(fid_compare(run, json.load(open(a.ref, encoding="utf-8")))))
         return
     if a.cmd == "verify": sys.exit(0 if verify(a.receipt) else 1)
-    if a.cmd == "doctor": sys.exit(1 if doctor(a.url, parse_extra(a.extra), a.model)["blocked"] else 0)
+    if a.cmd == "doctor": sys.exit(1 if doctor(a.url, with_preset(parse_extra(a.extra), a.preset), a.model)["blocked"] else 0)
     if a.cmd == "table": return table(a.folder, a.tier)
     if a.cmd == "workload": return export_workload(a.out)
     if a.cmd == "card": sys.exit(1 if card(a.receipt, a.out, not a.no_png, a.scale) is False else 0)

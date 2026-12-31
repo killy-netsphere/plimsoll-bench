@@ -46,6 +46,7 @@ const KIND = { prose: "", code: " code", json: " JSON", multilingual: " in other
 const inWords = id => { let m;
   if (id === "ttft_short") return "the first word"; if (/^cached_/.test(id)) return "the agent turn"; if ((m = /^prefill_(\d+)k$/.exec(id))) return `reading ${m[1]}K`;
   if ((m = /^decode_([a-z]+)_(\d+)k?$/.exec(id))) return "writing" + (KIND[m[1]] || "") + (m[2] === "0" ? KIND[m[1]] ? "" : " with nothing in front" : ` after ${m[2]}K`);
+  if ((m = /^users_(\d+)$/.exec(id))) return m[1] === "1" ? "one user alone" : `${m[1]} users at once`;
   return id; };
 // rules a run could not confirm, by the names they have in the receipt
 const OPEN = { "bandwidth roofline": "how near it is to the card's memory limit", "cold prefill proven uncached": "that no text was known before", "cached-prefill cell (agent turn)": "that known text is kept", "context limit": "how much text fits",
@@ -54,7 +55,8 @@ const OPEN = { "bandwidth roofline": "how near it is to the card's memory limit"
   "same next token as the reference": "the same next word as the original", "the port is the serving process": "which program is behind the port", "echo canary under concurrency": "right answers with several users at once" };
 // why a run is void, in words: the receipt keeps the program's own sentences. Several of one kind become one
 const NOTSO = { "decode speed does not depend on the length asked for": "long answers come much faster than short ones, or late and all at once", "an answer arrives as it is written": "the text came in large pieces, so nobody can tell how fast it was written", "generated tokens are counted as the server counts a prompt": "the server reports more tokens than its answers hold",
-  "token counts match the reference tokenizer": "the server counts tokens in another way than this model does", "token counts are in a believable range": "the server's token counts cannot be right", "token counts held steady through the run": "the server's token counts changed during the run" };
+  "token counts match the reference tokenizer": "the server counts tokens in another way than this model does", "token counts are in a believable range": "the server's token counts cannot be right", "token counts held steady through the run": "the server's token counts changed during the run",
+  "same next token as the reference": "its next words are not those of the original model" };
 function reasons(list) {
   const out = [], add = (say, x) => { const o = out.find(q => q.say === say); if (!o) out.push({ say, L: x == null ? [] : [x] }); else if (x != null) o.L.push(x); };
   const known = L => `text that should have been new was known already: ${many(L)}`, loops = L => `the answer went in circles twice: ${many(L)}`, loopc = L => `answers went in circles with ${L.length > 1 ? L.slice(0, -1).join(", ") + " and " + L[L.length - 1] : L[0]} users at once`,
@@ -154,6 +156,9 @@ function render(rec, host) {
   if (bad) h("div", "pl-note bad", page, esc((R => `Void: ${R.slice(0, 3).join("; ")}${R.length > 3 ? `; and ${R.length - 3} more` : ""}. No number on this card counts.`)(reasons(rec.void))));
   else {
     if (over > 1) h("div", "pl-note", page, esc(`Writing reached ${over.toFixed(2)} times what the card's memory allows one token at a time: ${rl.speculation_in_argv ? "a drafter is in the server's start command" : rl.speculation_declared ? "whoever ran it says a drafter was on, the server does not show it" : top1.status === "speculative" ? "the text came in bursts, as it does with a drafter" : "no reason for it was found"}.`));
+    // runs before 0.2.3 left no list: there the number of rounds and the length of the answers say it
+    const odd = rec.not_standard !== undefined ? rec.not_standard || [] : [rec.reps && rec.reps !== 5 && `${rec.reps} round${rec.reps === 1 ? "" : "s"} instead of 5`, rec.generated_tokens && rec.generated_tokens !== 512 && `answers of ${rec.generated_tokens} tokens instead of 512`].filter(Boolean);
+    if (odd.length) h("div", "pl-note", page, esc(`Not a standard run: ${odd.join(", ")}.`));
     if (weak.length) h("div", "pl-note", page, esc("Not confirmed in this run: " + weak.join(", ") + "."));
     const cond = [], ck = hw.clocks_decode || {}, fell = a => a && a[1] > 0 ? (a[1] - a[0]) / a[1] : 0;
     if (hw.source === "read" && (hw.gpus || []).some(q => q.display_active === "Enabled")) cond.push("the card also drives a screen");
@@ -161,7 +166,7 @@ function render(rec, host) {
     if (fell(ck.mem_mhz) > 0.05) cond.push(`its memory clock fell ${Math.round(100 * fell(ck.mem_mhz))}% while writing`);
     const noisy = cells.filter(c => c.noisy).map(c => inWords(c.id));
     if (noisy.length) cond.push(`uneven even when timed twice: ${many(noisy)}`);
-    const none = cells.filter(c => c.median == null && c.of).map(c => inWords(c.id)); if (none.length) cond.push(`no reading for ${many(none)}`);
+    const none = [...cells.filter(c => c.median == null && c.of).map(c => c.id), ...(rec.concurrency || []).filter(r => r.error).map(r => "users_" + r.c)].map(inWords); if (none.length) cond.push(`no reading for ${many(none)}`);
     const sv = rec.server || {}, way = sv.rtt_ms_median >= 5 ? fmt(sv.rtt_ms_median) : "";   // the way to the server and back is part of every wait for a first word
     if (sv.loopback === false) cond.push("the server was called over the network" + (way && `, where a request that needs no model took ${way} ms`)); else if (way) cond.push(`a request that needs no model took ${way} ms`);
     const stalled = (rec.timing || {}).stalled_rows; if (stalled) cond.push(`${stalled} request${stalled > 1 ? "s" : ""} dropped because the browser stalled`);
@@ -202,8 +207,9 @@ function render(rec, host) {
     el("text", { x: cx, y: 82, "text-anchor": "middle", "font-size": 18, fill: C.ink2 }, ks, n);
     const more = []; if (c && c.n < c.of) more.push([`${c.n} of ${c.of}`, bad ? C.ink3 : C.alarm]); if (c && c.tokens_per_event > 1.05) more.push([`${c.tokens_per_event.toFixed(2)} ${conc.length ? "" : "tokens "}at a time`, C.ink3]); if (q && q.ratio > 1) more.push([`${q.ratio.toFixed(2)}× the ${conc.length ? "" : "memory "}limit`, bad ? C.ink3 : q.status === "void" ? C.alarm : C.gold]);
     more.forEach(([s, col], j) => el("text", { x: cx, y: 103 + j * 19, "text-anchor": "middle", "font-size": 15.5, fill: col }, ks, s)); });
-  if (conc.length) { const u = h("div", null, two2), cutc = conc.some(r => r.flag === "serialised"); h("div", "pl-h", u, "Users at once<span>tokens a second, all together</span>"); const lim = (rec.concurrency_client || {}).ended === "browser limit"; say(u, cutc ? [lim ? "last line: how many ran at once" : "last line: how many really ran at once", lim && `browser limit: ${conc[conc.length - 1].c}`] : [lim && "the browser gets no more through to this address"]);
-    bars(u, 452, cutc ? 152 : 138, conc.map(r => ({ x: String(r.c), v: r.aggregate_tok_s, bad: !bad && !!(r.degenerate || r.errors), under: [[r.per_user_tok_s != null ? `${fmt(r.per_user_tok_s)} each` : "", C.ink3], ...(cutc ? [[r.flag === "serialised" ? `${r.overlapping} at once` : "", bad ? C.ink3 : C.alarm]] : [])] })), { col: quiet || C.gold, ink: quiet, min: 3 }); }
+  if (conc.length) { const u = h("div", null, two2), cutc = conc.some(r => r.flag);   // fewer ran at once than were asked for
+     h("div", "pl-h", u, "Users at once<span>tokens a second, all together</span>"); const lim = (rec.concurrency_client || {}).ended === "browser limit"; say(u, cutc ? [lim ? "last line: how many ran at once" : "last line: how many really ran at once", lim && `browser limit: ${conc[conc.length - 1].c}`] : [lim && "the browser gets no more through to this address"]);
+    bars(u, 452, cutc ? 152 : 138, conc.map(r => ({ x: String(r.c), v: r.aggregate_tok_s, bad: !bad && !!r.errors, under: [[r.per_user_tok_s != null ? `${fmt(r.per_user_tok_s)} each` : "", C.ink3], ...(cutc ? [[r.flag ? `${r.overlapping} at once` : "", bad ? C.ink3 : C.alarm]] : [])] })), { col: quiet || C.gold, ink: quiet, min: 3 }); }
 
   const foot = h("div", "pl-foot", page); h("b", null, foot, "Check the receipt: plimsollbench.com/verify"); h("span", null, foot, `receipt ${esc((rec.receipt_sha || "").slice(0, 12))}&ensp;·&ensp;tasks ${esc(rec.workload_sha || "")}`);
   if (bad) h("div", "pl-void", card, "VOID");

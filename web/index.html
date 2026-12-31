@@ -46,7 +46,7 @@
   .set{border:1px solid var(--line);border-radius:20px;background:var(--box);margin-top:18px;padding:28px 30px 30px;display:grid;gap:26px}.set h3{font-size:24px;letter-spacing:-.01em}.set p,.set .tick{color:var(--dim);font-size:16.5px;line-height:1.5}.set h3+p{margin-top:6px}
   .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}.opt{position:relative;display:block;border:1px solid var(--line);border-radius:14px;padding:14px 16px 15px 44px;cursor:pointer}.opt:has(input:checked){border-color:var(--gold);background:#15100a}.opt input{position:absolute;left:16px;top:20px;margin:0;accent-color:var(--gold)}.opt b{font-weight:400;font-size:18.5px}.opt small{display:block;color:var(--dim);font-size:15.5px;line-height:1.42;margin-top:3px}
   .set select,.set textarea{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:12px;font:400 17px/1.4 var(--sans);padding:10px 14px;margin-top:12px;max-width:100%}.set select{appearance:none;-webkit-appearance:none;padding-right:40px;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23F0B94A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center;cursor:pointer}.set select option{background:#15110b;color:var(--ink)}.set textarea{display:block;width:100%;font:400 16px/1.5 var(--mono);font-variant-ligatures:none;resize:vertical}
-  #extraMsg{color:var(--hot);font-size:16px;line-height:1.45;margin-top:8px}#extraMsg:empty{display:none}#setsay.bad{color:var(--hot)}.sent{margin-top:12px}code{font:400 .86em/1.5 var(--mono);font-variant-ligatures:none;color:var(--ink);overflow-wrap:anywhere}code span{white-space:nowrap}.tick{display:block;padding-left:30px;position:relative;cursor:pointer}.tick input{position:absolute;left:0;top:4px;width:17px;height:17px;margin:0;accent-color:var(--gold)}.tick+.tick{margin-top:12px}
+  #extraMsg{color:var(--hot);font-size:16px;line-height:1.45;margin-top:8px}#extraMsg:empty{display:none}#extraMsg.ok{color:var(--dim)}#setsay.bad{color:var(--hot)}.sent{margin-top:12px}code{font:400 .86em/1.5 var(--mono);font-variant-ligatures:none;color:var(--ink);overflow-wrap:anywhere}code span{white-space:nowrap}.tick{display:block;padding-left:30px;position:relative;cursor:pointer}.tick input{position:absolute;left:0;top:4px;width:17px;height:17px;margin:0;accent-color:var(--gold)}.tick+.tick{margin-top:12px}
   /* the instrument: a sun to press, a ring while it runs, the two curves beside it */
   #stage{display:grid;grid-template-columns:minmax(0,1fr) 410px minmax(0,1fr);column-gap:64px;align-items:center;margin-top:8px;scroll-margin-top:16px}#stage .sm,#stage .key{display:none}.run #stage .sm,.done #stage .sm,.run #stage .key,.done #stage .key{display:block}
   .dial{position:relative;width:410px;grid-column:2;grid-row:1}#dial{width:410px;height:410px}.num{position:absolute;left:0;right:0;top:0;height:410px;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}#bigNum{font:600 88px/1 var(--num);font-variant-numeric:lining-nums tabular-nums}#bigNum.long{font-size:62px}#bigUnit{color:var(--dim);font-size:16.5px;line-height:1.25;max-width:150px;margin-top:6px}
@@ -94,7 +94,7 @@
   <label class="f"><span>Your graphics card, in your own words</span><input id="hw" placeholder="RTX 5070, stock, drives the display" autocomplete="off"></label>
 </div>
 <div class="who" role="radiogroup" aria-label="How many users at once"><span><label><input type="radio" name="users" value="1" checked>One user</label><label><input type="radio" name="users" value="32">Up to 32 at once</label></span></div>
-<p id="whosay" hidden>After the usual test it asks with 2, 4, 8, 16 and 32 users at once, and checks that the answers stay right.</p>
+<p id="whosay" hidden>After the usual test it asks with 2, 4, 8, 16 and 32 users at once, three times each, and checks that the answers stay right.</p>
 <div id="far" hidden><p id="farsay"></p><div class="cmd"><code id="tunnel"></code><button id="cpt" type="button">Copy</button></div><p>Leave it running, and enter <code id="there"></code> above. <span id="ownsay"></span></p></div>
 <p id="shut" hidden>Safari does not let this page reach a server without https, not even one on your own computer. Open the page in Chrome, Edge or Firefox, or use <a href="https://plimsollbench.com/about/#where">the copy in the download</a>. Version 0.2.1 of it worked in Safari.</p>
 <details class="fold" id="setfold"><summary>Settings: <span id="setsay">the standard ones</span></summary><div class="set">
@@ -103,7 +103,7 @@
     <div class="opts">
       <label class="opt"><input type="radio" name="preset" value="standard" checked><b>Standard</b><small>Temperature&nbsp;1, top_p&nbsp;0.95, top_k&nbsp;20. Then your numbers compare with everyone else's.</small></label>
       <label class="opt"><input type="radio" name="preset" value="server"><b>The server's own</b><small>Sends no sampling settings.</small></label>
-      <label class="opt"><input type="radio" name="preset" value="custom"><b>Your own</b><small>Written as JSON.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="custom"><b>Your own</b><small>Written as JSON. Without sampling settings in it, the standard ones are sent too.</small></label>
     </div>
     <textarea id="extra" rows="3" spellcheck="false" aria-label="Your own settings as JSON" hidden></textarea><div id="extraMsg"></div></div>
   <div><h3>Thinking</h3><p>Some models ignore this switch. Thinking counts as writing either way.</p><select id="think" aria-label="Thinking"><option value="as-served" selected>As the server sets it</option><option value="off">Off</option><option value="on">On</option></select>
@@ -140,17 +140,17 @@
 </div></section>
 <nav class="more" aria-label="More"><a href="https://plimsollbench.com/about/#cli">The program<span>power, up to 64 users, and it reads your hardware</span></a><a href="https://plimsollbench.com/baseline/">How fast is your card?<span>our numbers for eight cards</span></a><a href="https://plimsollbench.com/verify/">Check a receipt<span>yours or anyone's</span></a><a href="https://plimsollbench.com/spec/">Every rule<span>version 0.2, a draft</span></a></nav>
 </main>
-<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.2</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
+<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.3</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
 <script src="../card/card.js"></script><script src="worker.js"></script>
 <script>
 "use strict";
-const SPEC = "0.2", RELEASE = "0.2.2", $ = id => document.getElementById(id);
+const SPEC = "0.2", RELEASE = "0.2.3", $ = id => document.getElementById(id);
 // [tokens the card really read, null or "cached"] for one cold-prompt request: the CLI's cold_read, same rule (SPEC 2)
 // Safari counts http://127.0.0.1 and http://localhost as mixed content on an https page and never sends the request (bugs.webkit.org 171934, open since 2017; seen in Safari 26.3 on 30 December 2026)
 const SHUT = location.protocol === "https:" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Android/.test(navigator.userAgent);
 // A browser opens six connections to one address and lets every further request wait. Each name that ends in .localhost is this computer too (RFC 6761), and the browser counts the six for
 // each name on its own. So a server on this computer gets 32 requests at the same moment over six names, with nothing in between. A server elsewhere has one more address at most (others below)
-const PER = 6, LEVELS = [1, 2, 4, 8, 16, 32], WEB = location.protocol === "https:", FOX = /Firefox\//.test(navigator.userAgent);
+const REPS = 5, GEN = 512, PER = 6, LEVELS = [1, 2, 4, 8, 16, 32], CONC_GEN = 256, CONC_ROUNDS = 3, CONC_MOST = 5, WEB = location.protocol === "https:", FOX = /Firefox\//.test(navigator.userAgent);
 // (0.0.0.0 is what a server prints when it listens on every address of its computer. As an address to call it means this one)
 const address = () => { const t = $("url").value.trim().replace(/\/+$/, ""); return (!t || /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : "http://" + t).replace(/^(https?:\/\/)0\.0\.0\.0(?=[:/]|$)/i, "$1127.0.0.1"); };
 const isHere = url => { try { return /^(127(\.\d+){3}|\[::1\]|(.+\.)?localhost)$/.test(new URL(url).hostname); } catch (e) { return false; } };
@@ -184,7 +184,7 @@ function cellWords(id) { let m;
   return id; }
 const STEP = [[/^reading the server/, "Asking the server what it runs"], [/^users 1 /, "One user, to compare with"], [/^users (\d+) /, "$1 users at once"], [/^strings at once/, "Are the answers still right with several at once?"], [/^warmup/, "Warming up"], [/^calibrating/, "Learning how it counts tokens"], [/^canary (\d+)\/(\d+) \(/, "One answer was wrong. New question $1 of $2"], [/^canary (\d+)\/(\d+)/, "Question $1 of $2"],
   [/^fidelity probe (\d+)\/(\d+)/, "Comparing its words with the original, $1 of $2"], [/^integrity/, "Checking the server's own numbers"], [/^done/, "Your receipt is ready"]];
-const small = s => { const m = /^\w+ · rep (\d+)\/(\d+)(.*)$/.exec(s); const u = /^users \d+ · level (\d+)\/(\d+)/.exec(s); return m ? `Round ${m[1]} of ${m[2]}${m[3]}` : u ? `Step ${u[1]} of ${u[2]}` : /^strings at once/.test(s) ? "The last check" : s; };   // the line under it: which of the five, and the time left
+const small = s => { const m = /^\w+ · rep (\d+)\/(\d+)(.*)$/.exec(s); const u = /^users \d+ · level (\d+)\/(\d+) · round (\d+)/.exec(s); return m ? `Round ${m[1]} of ${m[2]}${m[3]}` : u ? `Step ${u[1]} of ${u[2]}, ${u[3] > CONC_ROUNDS ? "once more" : `round ${u[3]} of ${CONC_ROUNDS}`}` : /^strings at once/.test(s) ? "The last check" : s; };   // the line under it: which of the five, and the time left
 const inWords = s => { const m = /^(\w+) · rep /.exec(s); if (m) return cellWords(m[1]); for (const [r, w] of STEP) { const q = r.exec(s); if (q) return w.replace(/\$(\d)/g, (_, i) => q[i]); } return s; };
 const status = (s, bad) => { $("status").textContent = small(s); $("status").className = bad ? "bad" : ""; $("phase").textContent = !bad ? inWords(s) : /^VOID/.test(s) ? "This run is void" : "That did not work"; if (/ left/.test(s)) $("est").className = "gone"; };
 const look = s => { for (const c of ["run", "done"]) document.body.classList.toggle(c, c === s); $("gow").textContent = s === "done" ? "Run again" : "Run"; $("see").hidden = s !== "done"; $("logfold").hidden = s === "idle" && !$("log").textContent; };   // idle, run or done
@@ -192,11 +192,31 @@ const look = s => { for (const c of ["run", "done"]) document.body.classList.tog
 // ---- shared definitions with plimsoll.py (python's med averages the two middles; quant is linear interpolation)
 const med = v => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
 const quant = (v, q) => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const k = (v.length - 1) * q, f = Math.floor(k), c = Math.min(f + 1, v.length - 1); return v[f] + (v[c] - v[f]) * (k - f); };
+const GRAVE = ["cached", "degenerate", "stalled", "depth-miss", "short"], gravest = L => GRAVE.find(x => L.includes(x)) || null;   // what can be wrong with a row, the gravest first
 const r2 = x => x == null ? null : Math.round(x * 100) / 100, r1 = x => x == null ? null : Math.round(x * 10) / 10;
-// what the streams of one level come to: users_row in plimsoll.py, same rule. A stream is [its first token, its last token, how many tokens, its wait for the first token]; the times are ms, the first two after the level's first request
-const usersRow = L => { const from = Math.min(...L.map(s => s[0])), to = Math.max(...L.map(s => s[1])), end = Math.min(...L.map(s => s[1])), wait = L.map(s => s[3]);
-  return { aggregate_tok_s: to > from ? r1(L.reduce((n, s) => n + s[2], 0) / (to - from) * 1000) : null, per_user_tok_s: r1(med(L.filter(s => s[1] > s[0] && s[2] > 1).map(s => (s[2] - 1) / (s[1] - s[0]) * 1000))),
-    ttft_p50_ms: r1(med(wait)), ttft_p99_ms: r1(quant(wait, .99)), overlapping: L.filter(s => s[0] < end).length }; };
+// what the streams of one round come to: users_raw in plimsoll.py, same rule. A stream is [its first token, its last token, how many tokens, its wait for the first token, how many tokens of its
+// prompt were known already, the checksum of a long answer]; the times are ms, the first two after the round's first request
+const usersRaw = L => { const from = Math.min(...L.map(s => s[0])), to = Math.max(...L.map(s => s[1])), wait = L.map(s => s[3]), n = L.reduce((n, s) => n + s[2], 0);
+  return { aggregate_tok_s: to > from ? n / (to - from) * 1000 : null, per_user_tok_s: med(L.filter(s => s[1] > s[0] && s[2] > 1).map(s => (s[2] - 1) / (s[1] - s[0]) * 1000)), end_to_end_tok_s: to > 0 ? n / to * 1000 : null, ttft_p50_ms: med(wait), ttft_p99_ms: quant(wait, .99) }; };
+const atOnce = L => Math.max(...L.map(s => 1 + L.filter(o => o !== s && o[0] <= s[0] && s[0] < o[1]).length));   // the most that ran at one moment: reached when one of them begins. One that ends just then is over
+// a level is the middle of its rounds that count: level_row in plimsoll.py
+// why a round does not count, and the rounds that a level is read from: round_why and counted in plimsoll.py
+const NO_ANSWER = "no stream produced tokens", NO_TIME = "no time could be measured";
+const roundWhy = (c, r) => !r.streams.length ? NO_ANSWER : usersRaw(r.streams).aggregate_tok_s == null ? NO_TIME : !r.streams.some(s => s[2]) ? "the server does not say how many tokens it wrote" : r.worker_lag_ms > STALL_MS ? "the browser stalled" : r.pieces > 0.06 ? "the text came in large pieces"
+  : r.degenerate ? "an answer went in circles" : r.streams.filter(s => s[2] < 0.75 * CONC_GEN).length > c / 8 ? "answers ended early" : null;
+const counted = (c, rounds) => { const timed = rounds.filter(r => !r.why), full = timed.filter(r => r.streams.length === c); return full.length > 1 ? full : timed.slice(0, CONC_ROUNDS); };
+const levelRow = (c, rounds) => { const use = counted(c, rounds).map(r => r.streams), each = use.map(usersRaw), most = use.map(atOnce).sort((a, b) => a - b);
+  return { ...Object.fromEntries(Object.keys(each[0]).map(k => [k, r1(med(each.map(e => e[k])))])), overlapping: most[(most.length - 1) >> 1], errors: Math.max(...use.map(s => c - s.length)), n: use.length, of: rounds.length }; };
+// what voids a run however often it is measured again: breaches in plimsoll.py. Every row counts, those of a first pass and of a round that was not used too
+function breaches(rec) {
+  const opening = rec.calibration.opening_tokens || 0, known = new Map(), over = new Map(), seen = new Map();
+  const look = (cid, first, name, cold, extra, sha) => { for (const [bag, hit] of [[known, cold], [over, extra]]) if (hit) bag.set(cid, (bag.get(cid) ?? true) && first); if (sha) seen.set(sha, [...(seen.get(sha) || []), name]); };
+  for (const [r, first] of [...rec.rows.map(r => [r, false]), ...rec.first_pass.flatMap(p => p.rows.map(r => [r, true]))])
+    look(r.cell, first, `${r.cell} r${r.rep}${first ? " (first pass)" : ""}`, (r.kind === "ttft" || r.kind === "prefill") && coldRead(null, r.cached, opening)[1], r.overcount, r.out_sha);
+  for (const l of rec.concurrency || []) (l.rounds || []).forEach((rd, n) => rd.streams.forEach((s, i) => look(`users_${l.c}`, false, `users_${l.c} r${n} s${i}`, coldRead(null, s[4], opening)[1], s[2] > CONC_GEN, s[5])));
+  const names = bag => [...bag].map(([cid, first]) => cid + (first ? " (first pass)" : "")), dup = [...seen.values()].filter(v => v.length > 1);
+  return [...(dup.length ? ["identical outputs for different prompts (replayed or cached generation): " + dup.slice(0, 3).map(v => v.join(" = ")).join("; ")] : []),
+    ...(over.size ? ["more generated tokens reported than were asked for in " + names(over).join(", ")] : []), ...names(known).map(x => `cold prefill served from cache in ${x}`)]; }
 const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = s => { let c = 0xFFFFFFFF; for (const b of new TextEncoder().encode(s)) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -207,6 +227,7 @@ function filler(words, seed) {
     const s = w.join(" "); out.push(s[0].toUpperCase() + s.slice(1) + "."); n += k; }
   return out.join(" ");
 }
+const sha16 = async t => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 async function zratio(text) {
   const b = new TextEncoder().encode(text); if (text.length < 400) return null;
   const cs = new Blob([b]).stream().pipeThrough(new CompressionStream("deflate"));
@@ -216,7 +237,18 @@ const kk = n => n == null ? "?" : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0
 
 // ---- request settings: presets by default, raw JSON only behind "Custom", the bench's own keys refused (same list as plimsoll.py)
 const RESERVED = ["model", "messages", "prompt", "max_tokens", "max_completion_tokens", "n_predict", "stream", "stream_options", "n", "seed", "stop", "best_of", "echo"];
-const STANDARD = { temperature: 1.0, top_p: 0.95, top_k: 20 };
+const REFUSED = "ignore_eos min_tokens min_length min_new_tokens max_new_tokens max_length stop_token_ids stop_strings stop_regex t_max_predict_ms truncate_prompt_tokens n_keep cache_prompt cache_salt n_cache_reuse id_slot prompt_cache_key prompt_cache_retention prediction grammar json_schema response_format structured_outputs guided_json guided_regex guided_choice guided_grammar regex ebnf logit_bias allowed_token_ids bad_words tools tool_choice functions function_call logprobs top_logprobs prompt_logprobs n_probs use_beam_search".split(" ");   // these would change what is measured
+const SAMPLING = "temperature top_p top_k min_p typical_p top_n_sigma tfs_z top_a repeat_penalty repetition_penalty presence_penalty frequency_penalty repeat_last_n dry_multiplier dry_base dry_allowed_length dry_penalty_last_n dry_sequence_breakers xtc_probability xtc_threshold mirostat mirostat_tau mirostat_eta dynatemp_range dynatemp_exponent samplers adaptive_target adaptive_decay".split(" ");
+const THINKING = "chat_template_kwargs reasoning_effort reasoning thinking enable_thinking thinking_budget thinking_budget_tokens thinking_token_budget reasoning_budget reasoning_format include_reasoning separate_reasoning stream_reasoning think".split(" ");
+const STANDARD = { temperature: 1.0, top_p: 0.95, top_k: 20 }, strange = o => Object.keys(o).filter(k => !SAMPLING.includes(k) && !THINKING.includes(k)).sort();   // a name on no list is sent, and named in the receipt
+const sampledBy = o => { const own = Object.keys(o).filter(k => SAMPLING.includes(k)), std = Object.keys(STANDARD); return !own.length ? "server" : own.length === std.length && std.every(k => o[k] === STANDARD[k]) ? "standard" : "custom"; };
+// in what a run departs from a standard one, in words: not_standard in plimsoll.py. The receipt keeps the list, its label and its card print it
+function notStandard(o, reps, gen) {
+  const out = [], say = v => typeof v === "boolean" || typeof v === "number" ? String(v) : "set", left = Object.keys(STANDARD).filter(k => !(k in o)), also = strange(o);
+  if (reps !== REPS) out.push(`${reps} round${reps === 1 ? "" : "s"} instead of ${REPS}`); if (gen !== GEN) out.push(`answers of ${gen} tokens instead of ${GEN}`);
+  if (sampledBy(o) === "server") out.push("sampling as the server sets it");
+  else { for (const k of Object.keys(o).sort()) if (SAMPLING.includes(k) && o[k] !== STANDARD[k]) out.push(`${k} ${say(o[k])}`); if (left.length) out.push(`${left.join(" and ")} as the server sets ${left.length === 1 ? "it" : "them"}`); }
+  return also.length ? [...out, "also sent " + also.join(", ")] : out; }
 const presetOf = () => document.querySelector("input[name=preset]:checked").value;
 function settings() {
   const preset = presetOf(), think = $("think").value; let extra = {}, err = null;
@@ -225,14 +257,17 @@ function settings() {
     if (t) { try { extra = JSON.parse(t); } catch (e) { err = "Not valid JSON (" + e.message + '). Example: {"temperature": 0.7, "top_p": 0.9}'; }
       if (!err && (extra === null || typeof extra !== "object" || Array.isArray(extra))) err = 'Must be a JSON object, e.g. {"temperature": 0.7}';
       if (!err) { const bad = Object.keys(extra).filter(k => RESERVED.includes(k));
-        if (bad.length) err = `Remove ${bad.join(", ")}: the bench sets ${bad.length > 1 ? "these" : "this"} itself on every request. Only sampling and thinking settings belong here.`; } } }
+        if (bad.length) err = `Remove ${bad.join(", ")}: the bench sets ${bad.length > 1 ? "these" : "this"} itself on every request. Only sampling and thinking settings belong here.`;
+        else { const odd = Object.keys(extra).filter(k => REFUSED.includes(k)); if (odd.length) err = `Remove ${odd.join(", ")}: that would change what is measured. Only sampling and thinking settings belong here.`;
+          else if (Object.keys(extra).some(k => !/^[A-Za-z_][\w.-]*$/.test(k))) err = "The name of a setting is one word, e.g. temperature."; } } } }
+  if (!err && preset === "custom" && !Object.keys(extra).some(k => SAMPLING.includes(k))) extra = { ...STANDARD, ...extra };   // no sampling settings among them: the standard ones go along, as in the program
   if (!err && think !== "as-served") extra = { ...extra, chat_template_kwargs: { ...(extra.chat_template_kwargs || {}), enable_thinking: think === "on" } };
   return { preset, think, extra: err ? null : extra, err };
 }
 function refreshSettings() {
   const p = presetOf(); $("extra").hidden = p !== "custom";
   if (p === "custom" && !$("extra").value.trim()) $("extra").value = JSON.stringify(STANDARD);
-  const s = settings(); $("extraMsg").textContent = s.err || "";
+  const s = settings(), odd = s.err ? [] : strange(s.extra); $("extraMsg").textContent = s.err || (odd.length ? `This page does not know ${odd.join(", ")}. It sends ${odd.length > 1 ? "them" : "it"} as written, and the receipt and the card name ${odd.length > 1 ? "them" : "it"}.` : ""); $("extraMsg").className = s.err ? "" : "ok";
   $("setsay").textContent = (s.err ? "your own, but the JSON is not right yet" : { standard: "the standard ones", server: "the server's own", custom: "your own" }[p]) + (s.think === "as-served" ? "" : `, thinking ${s.think}`); $("setsay").className = s.err ? "bad" : "";
   $("sentPreview").textContent = s.err ? "nothing until the JSON above is right" : Object.keys(s.extra).length ? JSON.stringify(s.extra) : "nothing extra (the server's own defaults)";
   if (!running) $("go").disabled = !!s.err;
@@ -384,8 +419,8 @@ fetch("fidelity/refs/index.json").then(r => r.ok ? r.json() : []).then(a => { FI
   for (const r of FIDREFS) { const o = document.createElement("option"); o.value = r.id; o.textContent = r.name; $("fidref").appendChild(o); } $("fidrow").hidden = false; }).catch(() => {});
 async function fidelity(c, entry) {
   const [text, spec, ref] = await Promise.all([fetch("fidelity/text.txt").then(r => r.text()), fetch("fidelity/probes.json").then(r => r.json()), fetch("fidelity/refs/" + entry.file).then(r => r.json())]);
-  const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
-  if (sha !== spec.text_sha || ref.text_sha !== sha || ref.n !== spec.cuts.length) return { void: "the probe text and the reference do not belong together" };
+  const sha = await sha16(text);
+  if (sha !== spec.text_sha || ref.text_sha !== sha || ref.n !== spec.cuts.length) return { error: "the probe text and the reference do not belong together" };
   const ask = async prompt => { const r = await fetch(c.url + "/v1/completions", { ...c.net, method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.assign({}, FID_SAMPLING, { model: c.model, prompt, max_tokens: 1, stream: false, cache_prompt: false })) });
     if (!r.ok) throw new Error("the server refused a raw completion request (HTTP " + r.status + ")"); return ((await r.json()).choices[0].text) || ""; };
@@ -395,8 +430,8 @@ async function fidelity(c, entry) {
   let steady = true; for (let i = 0; i < spec.repeat; i++) for (let k = 0; k < 2; k++) if (await ask(probes[i]) !== ans[i]) steady = false;
   const same = ans.filter((a, i) => a === ref.answers[i]).length, p = same / ans.length;
   const out = { reference: ref.name, reference_id: entry.id, reference_tokens_per_word: ref.tokens_per_word || null, text_sha: sha, n: ans.length, same, same_top: Math.round(10000 * p) / 100, se: Math.round(10000 * Math.sqrt(p * (1 - p) / ans.length)) / 100, steady, seconds: Math.round((performance.now() - t0) / 100) / 10 };
-  if (!steady) out.void = "the server gave different answers to the same greedy request, so its sampling settings are not the probe's";
-  else if (p < 0.5) out.void = "under half the answers match: this does not look like the reference's model";
+  if (p < (steady ? 0.5 : 0.2)) out.void = `under ${steady ? "half" : "a fifth of"} the answers match: this does not look like the reference's model`;
+  else if (!steady) out.unsure = `${out.same_top} % of ${out.n} next tokens are the reference's, but the server gave different answers to the same greedy request, so its sampling settings are not the probe's`;
   return out;
 }
 async function tryJSON(u, net) { try { const r = await fetch(u, net); return r.ok ? await r.json() : null; } catch (e) { return null; } }
@@ -455,7 +490,7 @@ async function run() {
     const limit = info.ctx_limit || 32768; const nonce = Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
     const P = (tag, words, seed, tail) => `[plimsoll ${nonce} ${tag}]\n` + (words ? filler(words, seed) + "\n\n" : "") + tail;
     const TAIL = "Summarise the text above in one line.";
-    status("warmup"); await chat(c, "Say hello.", 32, 999, ["warmup", 20]);
+    status("warmup"); await chat(c, "Say hello.", 32, 999, ["warmup", 20]).catch(e => { throw /^HTTP (400|422) /.test(e.message) && Object.keys(c.extra).length ? new Error(`${e.message.trim()} If the server does not know one of the settings sent along (${Object.keys(c.extra).join(", ")}), choose \u201cThe server\u2019s own\u201d under Settings.`) : e; });
     status("calibrating depth for this tokenizer");
     const calTag = () => `prefill_4k r0 ${Date.now().toString(16)}`;   // the first line and token limit of a measured prefill request: a server cannot count honestly here and differently later
     const p0 = (await chat(c, P(calTag(), 0, 1, TAIL), 16, 1, ["prefill", 40])).prompt_tokens;
@@ -508,7 +543,7 @@ async function run() {
 
     // fidelity probe (prototype): one greedy token after each of N fixed prefixes, compared with the original weights' answers
     let fid = null;
-    if ($("fidref").value) { try { fid = await fidelity(c, FIDREFS.find(r => r.id === $("fidref").value)); log(fid.void ? `fidelity: ${fid.void}` : `fidelity ${fid.same_top}% same top token as ${fid.reference} (± ${fid.se}, ${fid.n} probes)`); }
+    if ($("fidref").value) { try { fid = await fidelity(c, FIDREFS.find(r => r.id === $("fidref").value)); }
       catch (e) { fid = { error: String(e.message || e) }; log("fidelity check did not run: " + fid.error); } }
 
     // cells (SPEC §3, quick tier)
@@ -517,7 +552,7 @@ async function run() {
     for (const d of W.decode_grid) if (d + 700 <= limit) cells.push({ id: d ? `decode_prose_${d / 1024}k` : "decode_prose_0", kind: "decode", depth: d, cls: "prose" });
     for (const k of ["code", "json", "multilingual"]) cells.push({ id: `decode_${k}_0`, kind: "decode", depth: 0, cls: k });
     if (16384 + 2048 + 64 <= limit) cells.push({ id: "cached_2k_on_16k", kind: "cached", depth: 16384, new: 2048 });
-    const grid = LEVELS.filter(n => upTo > 1 && n <= upTo), rows = [], REPS = 5, GEN = 512, total = cells.length * REPS, all = total + (grid.length ? grid.length + 1 : 0); let done = 0, eta = ""; V.grid(cells, REPS, grid); const tCells = performance.now();
+    const grid = LEVELS.filter(n => upTo > 1 && n <= upTo), rows = [], total = cells.length * REPS, all = total + (grid.length ? grid.length + 1 : 0); let done = 0, eta = ""; V.grid(cells, REPS, grid); const tCells = performance.now();
     const step = () => { done++; $("prog").style.width = (100 * Math.min(1, done / all)).toFixed(1) + "%"; };
 
     // before every timed prompt (SPEC 2): a server may first put the last request's state aside, and one throwaway request per slot, all at once, and then one alone take that wait (six at most: a browser opens no more to one address).
@@ -525,31 +560,31 @@ async function run() {
     const hex = () => Date.now().toString(16), tiny = i => ({ url: at(i), body: bodyOf(c, P(`settle s${i} ${hex()}`, 0, 0, "Say hello."), 1, 1) });
     const settle = async (k = 1) => { const n = Math.max(k, Math.min(info.slots || 1, names.length > 1 ? Math.min(room, upTo) : PER)); if (n > 1) await crowd(c, Array.from({ length: n }, (_, i) => tiny(i))); await crowd(c, [{ ...tiny(n), url: c.url }]); };
     async function measure(cell, rep, content, maxTok, seed, target) {
-      const m = await chat(c, content, maxTok, seed, [cell.kind, target ?? (cell.kind === "cached" ? cell.depth + cell.new : 100)]); Object.assign(m, { cell: cell.id, kind: cell.kind, target_depth: target ?? null, rep, flag: null });
+      const m = await chat(c, content, maxTok, seed, [cell.kind, target ?? (cell.kind === "cached" ? cell.depth + cell.new : 100)]); Object.assign(m, { cell: cell.id, kind: cell.kind, target_depth: target ?? null, rep, flag: null, flags: [] }); const bad = m.flags;   // flags: everything that is wrong with this row; flag: the gravest of them
       if ((m.completion_tokens || 0) > maxTok) m.overcount = true;           // more tokens reported than were asked for
       if (cell.kind === "decode" && rep === 0) m.out_text = m._text;          // one whole answer a cell is kept, so the output can be read and audited
-      if (target && target >= 1000 && m.prompt_tokens && Math.abs(m.prompt_tokens - target) / target > 0.03) { m.flag = "depth-miss"; tpw *= (m.prompt_tokens - overhead) / Math.max(1, target - overhead); }
+      if (target && target >= 1000 && m.prompt_tokens && Math.abs(m.prompt_tokens - target) / target > 0.03) { bad.push("depth-miss"); tpw *= (m.prompt_tokens - overhead) / Math.max(1, target - overhead); }
       if (cell.kind === "prefill" || cell.kind === "ttft") {
         const [read, why] = coldRead(m.prompt_tokens, m.cached, opening);
-        m.read_tokens = read; if (why) m.flag = why; else if ((m.cached || 0) > FREE_REUSE) m.note = "opening-reused";
+        m.read_tokens = read; if (why) bad.push(why); else if ((m.cached || 0) > FREE_REUSE) m.note = "opening-reused";
         if (m.cached == null) m.note = "cache-unverified";
       }
-      if (m.worker_lag_ms > STALL_MS) m.flag = "stalled";
+      if (m.worker_lag_ms > STALL_MS) bad.push("stalled");
       const z = await zratio(m._text);
       if (cell.kind === "decode") {
         m.thinking = m._text.length > m._visible.length;                      // the server streamed reasoning, whatever the settings asked for
         const ok = (m.completion_tokens || 0) >= 0.75 * maxTok && m.decode_s;
-        m.tok_s = ok ? r2((m.completion_tokens - 1) / m.decode_s) : null; if (!ok) m.flag = m.flag || "short";
-        if (z != null && z < 0.15) m.flag = "degenerate";
+        m.tok_s = ok ? r2((m.completion_tokens - 1) / m.decode_s) : null; if (!ok) bad.push("short");
+        if (z != null && z < 0.15) bad.push("degenerate");
         m.tokens_per_event = m.events && m.completion_tokens ? Math.round(m.completion_tokens / m.events * 1000) / 1000 : null;
       }
       if (cell.kind === "prefill") { const read = m.read_tokens, own = (m.server || {}).prompt_per_second; m.tok_s = m.ttft_ms && read ? r2(read / (m.ttft_ms / 1000)) : null;
         if (own && read && m.ttft_ms) m.wait_ms = Math.round((m.ttft_ms - read / own * 1000) * 10) / 10; }   // the wait inside the first-token time that was not reading, by the server's own clock
-      if (cell.kind === "decode" && m._text.length >= 400) m.out_sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m._text)))].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
-      m.zlib_ratio = z == null ? null : Math.round(z * 1000) / 1000; delete m._text; delete m._visible; V.point(cell, m); V.cell(cell.id, rep, m.flag ? "flag" : "done");
+      if (cell.kind === "decode" && m._text.length >= 400) m.out_sha = await sha16(m._text);
+      m.zlib_ratio = z == null ? null : Math.round(z * 1000) / 1000; delete m._text; delete m._visible; m.flag = gravest(bad); V.point(cell, m); V.cell(cell.id, rep, m.flag ? "flag" : "done");
       rows.push(m); step();
       if (done >= cells.length && done < total) { const left = (performance.now() - tCells) / done * (total - done) / 60000; eta = (left < 1 ? " · under a minute left" : ` · about ${Math.ceil(left)} min left`) + (grid.length ? ", then several users" : ""); } else if (done >= total) eta = "";
-      log(`${cell.id.padEnd(22)} rep ${rep}  depth ${m.prompt_tokens}  ${m.tok_s ?? m.ttft_ms}  ${m.flag || ""}`); return m;
+      log(`${cell.id.padEnd(22)} rep ${rep}  depth ${m.prompt_tokens}  ${m.tok_s ?? m.ttft_ms}  ${bad.join(", ")}`); return m;
     }
     async function doCell(cell, rep) {
       const tag = `${cell.id} r${rep} ${Date.now().toString(16)}`, seed = (crc32(cell.id) & 0xffff) * 100 + rep;
@@ -572,7 +607,7 @@ async function run() {
       const rs = rows.filter(r => r.cell === cl.id), use = rs.filter(r => !r.flag), key = cl.kind === "ttft" || cl.kind === "cached" ? "ttft_ms" : "tok_s";
       const v = use.map(r => r[key]), m = med(v), q1 = quant(v, .25), q3 = quant(v, .75);
       const o = { id: cl.id, kind: cl.kind, cls: cl.cls ?? null, metric: key, median: r2(m), iqr: m == null ? null : [r2(q1), r2(q3)], n: use.length, of: rs.length,
-        depth: med(rs.map(r => r.prompt_tokens)), flags: [...new Set(rs.filter(r => r.flag).map(r => r.flag))].sort(), notes: [...new Set(rs.filter(r => r.note).map(r => r.note))].sort() };
+        depth: med(rs.map(r => r.prompt_tokens)), flags: [...new Set(rs.flatMap(r => r.flags))].sort(), notes: [...new Set(rs.filter(r => r.note).map(r => r.note))].sort() };
       if (cl.kind === "decode") { o.tok_per_joule = null; o.tokens_per_event = med(use.map(r => r.tokens_per_event)); o.gap_p50_ms = med(use.map(r => r.gap_p50_ms)); o.gap_p99_ms = med(use.map(r => r.gap_p99_ms)); }
       if (cl.kind === "prefill") { o.wait_ms = med(use.map(r => r.wait_ms)); o.server_tok_s = med(use.map(r => (r.server || {}).prompt_per_second)); }
       if (cl.kind === "cached") o.prefix_cached = med(rs.map(r => r.prefix_tokens_cached));
@@ -580,18 +615,12 @@ async function run() {
     let summ = summarise(); const first_pass = [];
     for (const s of summ.filter(x => x.noisy || x.flags.includes("degenerate"))) { const deg = s.flags.includes("degenerate");
       const cl = cells.find(x => x.id === s.id); log(`re-running ${deg ? "cell with a degenerate rep" : "noisy cell"} ${cl.id}`); V.unpoint(cl);
-      first_pass.push({ cell: cl.id, why: deg ? "degenerate" : "noisy", rows: rows.filter(r => r.cell === cl.id) });   // counts for nothing, and stays in the receipt
+      first_pass.push({ cell: cl.id, why: deg ? "degenerate" : "noisy", rows: rows.filter(r => r.cell === cl.id) });   // no reading comes from it. It stays in the receipt, and what voids a run voids it here too
       for (let i = rows.length - 1; i >= 0; i--) if (rows[i].cell === cl.id) rows.splice(i, 1);
       for (let rep = 0; rep < REPS; rep++) await doCell(cl, rep);
       if (deg) for (const r of rows) if (r.cell === cl.id && !r.note) r.note = "re-run: the first pass had a degenerate rep"; }
     summ = summarise();
-    const seen = {}; for (const r of rows) if (r.out_sha) (seen[r.out_sha] = seen[r.out_sha] || []).push(`${r.cell} r${r.rep}`);
-    const dup = Object.values(seen).filter(v => v.length > 1);
-    if (dup.length) voidReasons.push("identical outputs for different prompts (replayed or cached generation): " + dup.slice(0, 3).map(v => v.join(" = ")).join("; "));
-    for (const s of summ) { if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id} (again after its one re-run)`);
-      if (s.flags.includes("cached") && s.n < s.of) voidReasons.push(`cold prefill served from cache in ${s.id}`); }
-    const over = [...new Set(rows.filter(r => r.overcount).map(r => r.cell))].sort();
-    if (over.length) voidReasons.push("more generated tokens reported than were asked for in " + over.join(", "));
+    for (const s of summ) if (s.flags.includes("degenerate")) voidReasons.push(`degenerate output in ${s.id} (again after its one re-run)`);
     // integrity (SPEC 5d): checks aimed at a server that misreports. Every request has the first line and limits of a measured one.
     const clump = r => r.max_burst * (r.completion_tokens || 0) / r.events > 32 ? r.max_burst / r.events : 0;   // the share of an answer that came at one moment (within 1 ms). Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several
     const integ = [], addI = (rule, st, detail) => { integ.push({ rule, status: st, detail }); log(`integrity: ${rule}: ${st} (${detail})`); if (st === "void") voidReasons.push(`${rule}: NOT SO (${detail})`); };
@@ -626,6 +655,7 @@ async function run() {
       const share = cells.filter(x => x.kind === "prefill" && x.depth >= 4096).map(x => [x.id, med(rows.filter(r => r.cell === x.id && !r.flag && r.wait_ms != null).map(r => r.tok_s / r.server.prompt_per_second))]).filter(x => x[1] != null).sort((a, b) => a[1] - b[1])[0];
       if (share) addI("a timed prompt is reading, not waiting", share[1] >= 0.8 ? "ok" : "weakened", `the lowest is ${share[0]}: ${(share[1] * 100).toFixed(0)} % of the rate the server reports for itself`);
       if (!canary.shown) addI("the echo check has been made", "weakened", `${canary.passed - canary.knows + canary.altered} of 8 strings came back: too few to say whether this server corrupts its output`);
+      if (fid) addI("same next token as the reference", fid.void ? "void" : fid.error || fid.unsure ? "weakened" : "ok", fid.error || fid.unsure || `${fid.same_top} % of ${fid.n} next tokens are those of ${fid.reference}${fid.void ? ": " + fid.void : ""}`);
       // 4. depth really read: a marker is planted in the middle of a deep prompt; a server that drops context cannot return it
       rule = "deep context is read"; const room = 1024, deep = W.prefill_grid.filter(d => d >= 4096 && d + room + 64 <= limit);
       if (!deep.length) addI(rule, "weakened", "no depth of 4,096 tokens or more fits this server's context with room to answer");
@@ -640,26 +670,35 @@ async function run() {
     let users = null, together = null, how = null;
     if (grid.length) {
       const secure = /^https:/i.test(c.url), top = secure ? upTo : LEVELS.filter(n => n <= Math.min(room, upTo)).at(-1), alone = cells.find(x => x.id === "decode_prose_0"), one = alone && med(rows.filter(r => r.cell === alone.id && !r.flag).map(r => r.tok_s));
-      const level = async n => { await settle(n); status(`users ${n} · level ${grid.indexOf(n) + 1}/${grid.length}`); V.cell("users_" + n, 0, "now"); const words = wordsFor(1024), before = users.filter(x => !x.error).at(-1);
-        const reqs = Array.from({ length: n }, (_, i) => ({ url: at(i), body: bodyOf(c, P(`conc c${n} s${i} ${hex()}`, words, 9000 + i, genPrompt("prose")[0]), 256, 9000 + i) }));
+      const burst = async (n, k) => { await settle(n); status(`users ${n} · level ${grid.indexOf(n) + 1}/${grid.length} · round ${k + 1}`); V.cell("users_" + n, 0, "now"); const words = wordsFor(1024), before = users.filter(x => !x.error).at(-1), seed = 9000 + 100 * (5 * grid.indexOf(n) + k);
+        const reqs = Array.from({ length: n }, (_, i) => ({ url: at(i), body: bodyOf(c, P(`conc c${n} r${k} s${i} ${hex()}`, words, seed + i, genPrompt("prose")[0]), CONC_GEN, seed + i) }));
         V.level(n, PlimsollCard.unitOf(before ? 2 * before.aggregate_tok_s : one || 60));
         let got; vzOn = true; try { got = await crowd(c, reqs); } finally { vzOn = false; V.end(); }
-        const good = got.filter(r => r._first != null); if (!good.length) return { c: n, error: "no stream produced tokens" };
-        const from = Math.min(...good.map(r => r._sent)), streams = good.map(r => [r2(r._first - from), r2(r._last - from), r.completion_tokens || 0, r.ttft_ms]), sum = usersRow(streams); let loops = 0;
-        if (sum.aggregate_tok_s == null) return { c: n, error: "no time could be measured" };
-        for (const r of good) if ((await zratio(r._text) ?? 1) < 0.15) loops++;
-        const lag = Math.max(...good.map(r => r.worker_lag_ms)), why = lag > STALL_MS ? "the browser stalled" : med(good.map(r => clump({ ...r, max_burst: r._ends }))) > 0.06 ? "the text came in large pieces" : null;   // a level is timed once, so neither may slip in. A piece in the middle of an answer changes no time, one at its start or end does
-        return { c: n, ...sum, errors: n - good.length, degenerate: loops, flag: sum.overlapping < n ? "serialised" : null, worker_lag_ms: lag, streams, ...(why ? { why } : {}) }; };
+        const good = got.filter(r => r._first != null && r._whole); if (!good.length) return { streams: [], short: 0, degenerate: 0, why: NO_ANSWER };   // one that breaks off in the middle is no answer
+        const from = Math.min(...good.map(r => r._sent)), streams = await Promise.all(good.map(async r => [r2(r._first - from), r2(r._last - from), r.completion_tokens || 0, r.ttft_ms, r.cached ?? null, r._text.length >= 400 ? await sha16(r._text) : null]));
+        let loops = 0; for (const r of good) if ((await zratio(r._text) ?? 1) < 0.15) loops++;
+        const out = { streams, short: streams.filter(s => s[2] < 0.75 * CONC_GEN).length, degenerate: loops, worker_lag_ms: Math.max(...good.map(r => r.worker_lag_ms)), pieces: Math.round(1e4 * med(good.map(r => clump({ ...r, max_burst: r._ends })))) / 1e4 };   // a piece in the middle of an answer changes no time, one at its start or end does
+        return { ...out, why: roundWhy(n, out) }; };
+      // a level is the middle of three rounds. A round that does not count, or in which a request got no answer, is asked again, twice at most
+      const level = async n => { const rounds = []; let timed = [];
+        while (rounds.length < CONC_MOST) { const r = await burst(n, rounds.length), lost = n - r.streams.length; rounds.push(r); if (r.why || lost) log(`users ${String(n).padStart(2)}  round ${rounds.length}${r.why ? ` does not count: ${r.why}` : `: ${lost} without an answer`}`);
+          timed = rounds.filter(x => !x.why); const full = timed.filter(x => x.streams.length === n).length; if (full === CONC_ROUNDS || (timed.length === CONC_ROUNDS && !full) || (rounds.length === 2 && !timed.length)) break; }
+        if (rounds.filter(r => r.degenerate).length > 1) voidReasons.push(`degenerate output at concurrency ${n} (again after its one re-run)`);
+        if (timed.length < 2) return { c: n, error: rounds.at(-1).why || rounds.find(r => r.why).why, of: rounds.length, rounds };
+        const row = levelRow(n, rounds); return { c: n, ...row, degenerate: rounds.reduce((k, r) => k + r.degenerate, 0), flag: row.overlapping >= n ? null : row.overlapping <= 1 ? "serialised" : "not all at once", rounds }; };
       users = []; how = { asked: upTo, names: 1, ended: null }; V.many(grid);
       for (const n of grid) {
         if (n > top) { how.ended = "browser limit"; break; }
-        let r = await level(n); if (r.why) { log(`${n} users: ${r.why}, once more`); r = await level(n); if (r.why) r = { c: n, error: /stalled/.test(r.why) ? "the browser stalled twice" : r.why }; }
+        const r = await level(n);
         const few = (info.slots && info.slots <= PER) || users.some(x => x.overlapping < x.c - x.errors);   // a server that keeps some waiting where the browser gets all of them through is its own limit. One it refused did not wait
         if (secure && !few && !r.error && n - r.errors > PER && r.overlapping === PER) { how.ended = "browser limit"; V.cell("users_" + n, 0, ""); break; }   // only a connection with HTTP/2 carries more than six at once: this one did not. Fewer than six is the server's own limit
-        users.push(r); step(); V.cell("users_" + n, 0, r.error || r.errors || r.degenerate ? "flag" : "done"); if (names.length > 1) how.names = Math.ceil(n / PER);
-        log(`users ${String(n).padStart(2)}  ${r.error || `all ${r.aggregate_tok_s}  each ${r.per_user_tok_s}  first word ${r.ttft_p50_ms} ms  at once ${r.overlapping}/${n}` + (r.errors ? `  ${r.errors} without an answer` : "")}`);
-        if (r.error) { if (/stalled|pieces/.test(r.error)) continue; how.ended = "no answer"; break; }
-        V.levelDone(n, r.aggregate_tok_s, r.per_user_tok_s); if (r.degenerate) voidReasons.push(`degenerate output at concurrency ${n}`);
+        users.push(r); step(); V.cell("users_" + n, 0, r.error || r.errors ? "flag" : "done"); if (names.length > 1) how.names = Math.ceil(n / PER);
+        log(`users ${String(n).padStart(2)}  ${r.error || `all ${r.aggregate_tok_s}  each ${r.per_user_tok_s}  first word ${r.ttft_p50_ms} ms  at once ${r.overlapping}/${n}  (${r.n} of ${r.of} rounds)` + (r.errors ? `  ${r.errors} without an answer` : "")}`);
+        if (r.error) { const seen = r.rounds.filter(x => x.why !== NO_ANSWER && x.why !== NO_TIME).map(x => x.streams); if (!seen.length) { how.ended = "no answer"; break; }
+          const wait = med(seen.map(s => med(s.map(x => x[3]))));   // no reading, but they show whether more users could bring anything
+          if (n < upTo) how.ended = n > 1 && Math.max(...seen.map(atOnce)) <= 1 ? "one at a time" : wait > 30000 ? "first word after 30 s" : null;
+          if (how.ended) break; continue; }
+        V.levelDone(n, r.aggregate_tok_s, r.per_user_tok_s);
         const last = users.filter(x => !x.error).at(-2);
         if (n > 1 && r.overlapping <= 1) how.ended = r.errors ? "answers missing" : "one at a time"; else if (r.ttft_p50_ms > 30000) how.ended = "first word after 30 s"; else if (last && r.aggregate_tok_s < last.aggregate_tok_s * 0.97) how.ended = "total fell";
         if (how.ended) { if (n === upTo) how.ended = null; break; } }
@@ -672,13 +711,14 @@ async function run() {
       if (together.pass === false) { together.why = `${together.wrong + (together.again ? nv("wrong", together.again) : 0)} of ${together.again ? 16 : 8} echoes came back wrong`; voidReasons.push("echo canary failed under concurrency"); }
       log(`strings at once ${together.passed}/${together.of}` + ["altered", "declined", "unfinished", "wrong", "refused"].filter(k => together[k]).map(k => `, ${together[k]} ${k}`).join("")); step();
     }
-    const wk = await guardStop(), nSt = rows.filter(r => r.flag === "stalled").length;
+    voidReasons.push(...breaches({ rows, first_pass, concurrency: users, calibration: { opening_tokens: opening } }));
+    const wk = await guardStop(), held = r => r.flags.includes("stalled"), nSt = rows.filter(held).length;
     if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);
-    for (const s of summ) if (s.flags.includes("stalled") && !s.n) voidReasons.push(`every rep of ${s.id} stalled`);
+    for (const s of summ) if (rows.every(r => r.cell !== s.id || held(r))) voidReasons.push(`every rep of ${s.id} stalled`);
     const hw = $("hw").value.trim();
     const told = rows.some(r => r.cached != null), kept = !cells.some(x => x.kind === "cached") || rows.some(r => r.kind === "cached" && r.note !== "no-prefix-cache");
     receipt = { plimsoll: SPEC, release: RELEASE, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
-      workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: st.preset, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
+      workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: sampledBy(c.extra), not_standard: notStandard(c.extra, REPS, GEN).length ? notStandard(c.extra, REPS, GEN) : null, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
       calibration: { overhead_tokens: overhead, opening_tokens: opening, tokens_per_word: Math.round(tpw * 10000) / 10000 },
       hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: together, fidelity: fid, integrity: integ,
       cells: summ, concurrency: users, ...(how ? { concurrency_client: how } : {}), soak: null, order, rows, first_pass,
@@ -697,7 +737,7 @@ async function run() {
     }
     receipt.derived = derived(receipt);
     receipt.receipt_sha = await receiptSha(receipt); receipt.label = label(receipt);
-    try { localStorage.setItem("plimsoll-last-s" + (upTo > 1 ? upTo : ""), String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
+    try { localStorage.setItem("plimsoll-last-s" + (upTo > 1 ? upTo + "x3" : ""), String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
     finish(); showEst();
   } catch (e) {
     const net = /network error|failed to fetch|load failed/i.test(e.message || "");   // the endpoint went away mid-run: say so, not a stack trace
@@ -732,6 +772,7 @@ function label(rec) {
   if (p32) parts.push(`prefill ${kk(p32.median)} @${kk(p32.depth)}`);
   if (rec.derived.agent_turn_s) parts.push(`agent turn ${rec.derived.agent_turn_s.toFixed(1)} s`);
   parts.push(rec.hardware_declared || "hw undeclared", `${rec.server.engine} ${rec.server.engine_build || ""}`.trim(), String(rec.model).split(/[\\/]/).pop());
+  if (rec.not_standard) parts.push("not standard: " + rec.not_standard.join(", "));
   parts.push(`canary ${rec.canary.passed}/${rec.canary.of}`); if (rec.void) parts.push("VOID"); if (rec.receipt_sha) parts.push("#" + rec.receipt_sha.slice(0, 6));
   return parts.join(" · ");
 }
@@ -749,7 +790,10 @@ const ENDED = { "browser limit": n => `It stops at ${n}, because this browser do
 const manyWords = rec => { const q = rec.canary_concurrent, how = rec.concurrency_client || {}, n = Math.max(1, ...(rec.concurrency || []).map(r => r.c)), say = ENDED[how.ended];
   const wait = (rec.concurrency || []).filter(r => !r.error && r.overlapping < r.c - r.errors && r.overlapping > 1).at(-1);
   const pieces = (rec.concurrency || []).some(r => /pieces/.test(r.error)) && "Text that comes in large pieces cannot be timed." + (/^https:/i.test(address()) && !FOX ? " Over https with HTTP/2 Chrome and Edge can do that by themselves when a server is fast." : "");
-  return [say && say(n, (rec.concurrency || []).at(-1)), pieces, wait && `\u201c${wait.overlapping} at once\u201d: that many answers ran at the same moment. The others were still waiting for their first word.`, !q ? "" : q.pass === null ? "The server refused the strings sent all at once, so nobody knows whether its answers stay right under load." : q.pass ? `The strings sent ${q.concurrency} at once came back right${q.passed < q.of ? ` as far as they came back: ${q.passed} of ${q.of}` : ""}.` : `Strings sent ${q.concurrency} at once came back changed.`].filter(Boolean).join(" ") + " Each row was timed once."; };
+  return [say && say(n, (rec.concurrency || []).at(-1)), pieces, wait && `\u201c${wait.overlapping} at once\u201d: that many answers ran at the same moment. The others were still waiting for their first word.`, !q ? "" : q.pass === null ? "The server refused the strings sent all at once, so nobody knows whether its answers stay right under load." : q.pass ? `The strings sent ${q.concurrency} at once came back right${q.passed < q.of ? ` as far as they came back: ${q.passed} of ${q.of}` : ""}.` : `Strings sent ${q.concurrency} at once came back changed.`, rounds(rec), late(rec)].filter(Boolean).join(" "); };
+// how often each number of users was timed, and what the total is when the wait for the first word counts too
+const rounds = rec => { const L = (rec.concurrency || []).filter(r => !r.error), two = L.filter(r => r.n < CONC_ROUNDS).map(r => r.c); return !L.length ? "" : !two.length ? "Each row is the middle of three rounds." : `Each row is the middle of three rounds, but with ${two.length > 1 ? two.slice(0, -1).join(", ") + " and " : ""}${two.at(-1)} user${two.at(-1) > 1 ? "s" : ""} only two of them counted.`; };
+const late = rec => { const r = crowdBest(rec); return r && r.end_to_end_tok_s ? `The totals count from the first word. Counted from the moment of asking, ${r.c > 1 ? `the ${r.c} users together get` : "one user gets"} ${num(r.end_to_end_tok_s)} tokens a second.` : ""; };
 // what it means when a reading was left out, or carries a note
 const ODD = { "depth-miss": "not the length asked for", cached: "partly known before", stalled: "the browser stalled", short: "ended early", degenerate: "went in circles", "opening-reused": "opening known, not counted", "no-prefix-cache": "kept nothing from before", "cache-unverified": "the server does not say what it knew", "re-run: the first pass had a degenerate rep": "" };
 function finish() {
@@ -776,7 +820,7 @@ function download(name, blob) { const a = document.createElement("a"); a.href = 
 $("go").onclick = run;
 // what this machine's last run here took (kept in this browser only), in place of the reference figure
 const EST = $("est").textContent;   // what the run does, then how long it took
-function showEst() { let s = 0; const n = upToOf(), at = EST.indexOf(". ") + 2, what = n > 1 ? EST.slice(0, at - 2) + ", then several users at once. " : EST.slice(0, at); try { s = +localStorage.getItem("plimsoll-last-s" + (n > 1 ? n : "")) || 0; } catch (e) {}
+function showEst() { let s = 0; const n = upToOf(), at = EST.indexOf(". ") + 2, what = n > 1 ? EST.slice(0, at - 2) + ", then several users at once, three times each. " : EST.slice(0, at); try { s = +localStorage.getItem("plimsoll-last-s" + (n > 1 ? n + "x3" : "")) || 0; } catch (e) {}
   $("est").textContent = what + (s > 0 ? `Your last run like this took ${Math.floor(s / 60)} min ${s % 60} s.` : n > 1 ? EST.slice(at).replace("it took", "the part for one user took") : EST.slice(at)); }
 if (!WEB) $("reach").textContent = "From this copy of the page Chrome, Edge and Firefox reach it.";
 $("cpl").onclick = async () => { const t = receipt.label; let ok = false;

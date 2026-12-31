@@ -1,8 +1,10 @@
 # Plimsoll v0.2 — a decode/prefill speed standard for LLM serving
 
 Status: DRAFT, v0.2 of 2026-12-22 (v0.1: 2026-12-10), open for testing. On 2026-12-30 this text was brought closer to what
-the program does. Release 0.2.2 adds one check (§5d) and several users in the web runner (§3); how a speed is measured did not
-change. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
+the program does. Release 0.2.2 adds one check (§5d) and several users in the web runner (§3). Release 0.2.3 asks every number of
+users three times instead of once (§3), looks for what voids a run in every pass (§6), sends the standard settings unless told
+otherwise and names what is not standard (§8), and lets a reference void a run (§5d). What a speed means did not change. The
+changelog on plimsollbench.com has the reasons. Terms follow the IETF LLM-benchmarking drafts where they fit
 (draft-gaikwad-llm-benchmarking-terminology); this spec covers what those leave open for single-box serving.
 
 **Design rule: the tool enforces the standard.** A run that breaks a rule is not reported with a caveat; its
@@ -25,7 +27,8 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
 | **Decode rate** | `(completion_tokens − 1) / (t_last_delta − t_first_delta)`. Decode phase only; TTFT is excluded. |
 | **Event gap** | Time between consecutive streamed deltas; reported as p50/p99 with `tokens_per_event` (speculative engines emit bursts). |
 | **Cached prefill** | TTFT of a request whose first P tokens repeat the previous request (a warm prefix) plus N new tokens. Reported as its own cell, never mixed with cold prefill. |
-| **Aggregate rate** | Concurrency c: total completion tokens / (first delta of any stream → last delta of any stream). |
+| **Aggregate rate** | Concurrency c: total completion tokens / (first delta of any stream → last delta of any stream). As with one user, the wait before the first token is not in it. |
+| **End-to-end rate** | Concurrency c: total completion tokens / (first request sent → last delta of any stream). The wait is in it. |
 | **Per-user rate** | Concurrency c: median of the streams' decode rates. |
 
 ## 2. Workload (frozen; hashed into every receipt)
@@ -46,7 +49,7 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
 - **A throwaway request goes before every timed prompt.** Before some servers read a new prompt they first put the
   last request's state aside (llama.cpp copies it to system memory, `--cache-ram`), and the longer that request was, the
   longer this takes: up to 2.4 s in the lab, on a card that reads the next 4K prompt in 0.3 s. With cells in shuffled
-  order that wait landed in whichever prompt came next. So each `ttft` and `prefill` rep, each concurrency level and the
+  order that wait landed in whichever prompt came next. So each `ttft` and `prefill` rep, each round of a concurrency level and the
   first check of §5d follow short requests that take the wait: on a server with several slots one for each, sent all at once
   (`total_slots` where the server states it, at most 16; in a browser at most six for each address it uses, and before several users at once one for
   each of them, which opens their connections too), and then in every case one alone. Its own time is not a reading.
@@ -112,10 +115,24 @@ the receipt lists "the echo check has been made" as weakened.
   temperature (burst vs sustained).
 
 **Full tier** (CLI only) adds:
-- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64, one burst at each level, not five (stops early when the aggregate falls by more than 3 %, when TTFT p50
+- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64 (stops early when the aggregate falls by more than 3 %, when TTFT p50
   exceeds 30 s, or when only one stream ran at a time); distinct `prose` prompts on a 1K context, 256 tokens each. Reports
-  aggregate, per-user, TTFT p50/p99, and how many streams actually overlapped (a stream that never overlapped the others =
-  the client or a queue put it in line; the cell is flagged).
+  aggregate, end-to-end and per-user rate, TTFT p50/p99, and how many streams really ran at once.
+- **Three rounds at each level**; the reading is their median (of the cells above it is the median of five). A round does not
+  count when an answer in it went in circles (§5), when more than one answer in eight ended before 75 % of its tokens, when the
+  server does not say how many tokens it wrote, or when no stream or no time came of it. It is asked again: at most five rounds in
+  all, and no more when the first two both failed. With fewer than two that count, the level has no reading and the receipt says
+  why. `n` of `of` rounds counted, and the receipt keeps every one. A level without a reading ends the curve when none of its
+  rounds could be timed, or when those that could show one answer at a time or a TTFT p50 over 30 s.
+- **A request that gets no answer**: turned away, or an answer that breaks off before the server says that it ended (a
+  `finish_reason`, or `[DONE]`). A round with one is
+  asked again too, and the reading comes from the rounds in which every request got its answer. Where there are not two of them,
+  this is how the server is: the reading comes from the first three rounds that count, `errors` says how many requests of a round
+  went without, and the card shows the level in red.
+- **How many ran at once** is the most streams that were being written at any one moment; of the rounds, the middle one. Where
+  that is fewer than were asked for, a queue held the others back or they got no answer, and the level is flagged: `serialised` for one at a time,
+  otherwise `not all at once`. (Until release 0.2.2 it was the number that had begun before the first one ended. So one short
+  answer could make a level look as if it ran one at a time, and end the curve.)
 - **The echo strings once more, all at once** (§5).
 
 **Several users in the web runner.** Its choice "Up to 32 at once" adds both to the quick tier, by the same rules: the same
@@ -129,9 +146,8 @@ further request wait, so what it can send depends on where the server is:
 | elsewhere, over http | under two spellings of its address, six connections each: a number also written the IPv6 way (`::ffff:192.168.1.5`), a name also with a dot at its end. The second is used only if it answers with the same list of models. Firefox takes the second spelling of a name, not of a number | 1, 2, 4, 8, or 1, 2, 4 with one spelling |
 | on this or another computer, over https without HTTP/2 | one address, six connections | 1, 2, 4 |
 
-The connections are opened before each level, by the short requests of §2. A level during which the browser stalled (§8), or
-whose answers began or ended with a large piece of text (§5d; median over the answers, over 6 %), is asked once more, and left
-without a reading if that happens again. A piece in the middle of an answer changes none of its times. Over https the page stops
+The connections are opened before each round, by the short requests of §2. Two more things make a round not count here: the browser
+stalled during it (§8; `worker_lag_ms`), or its answers began or ended with a large piece of text (§5d; `pieces`, median over the answers, over 6 %). A piece in the middle of an answer changes none of its times. Over https the page stops
 at 4 when more than six were answered but exactly six ran at the same moment, because that is a browser without HTTP/2. A server
 with exactly six places that does not say so looks the same. The receipt says how many users were asked for, over how many
 addresses (`names`), and why the curve ended before that (`concurrency_client`).
@@ -143,8 +159,10 @@ addresses (`names`), and why the curve ended before that (`concurrency_client`).
 - **Reps run rep-major in shuffled cell order** (rep 1 of every cell, then rep 2 ...), so slow drift (thermals,
   background load) spreads over all cells instead of landing on one.
 - A cell whose IQR exceeds 10 % of its median is re-run once; if it still does, it is reported and flagged `noisy`.
-  The first pass stays in the receipt, marked as such (`first_pass`), and counts for nothing.
+  The first pass stays in the receipt, marked as such (`first_pass`). No reading comes from it, but what voids a run voids it
+  there too (§6): a clean second pass does not make good what the first one showed.
 - A decode rep that generates fewer than 75 % of the requested tokens is `short` and is not used.
+- A row keeps everything that is wrong with it (`flags`); `flag` is the gravest of them. One fault never hides another.
 
 ## 5. Correctness (mandatory)
 
@@ -163,8 +181,8 @@ A speed number from a body producing wrong tokens is not a speed number.
    refused, the check is listed as weakened, not passed.
 
 A cell with a degenerate rep is run again once, in full, and its rows carry a note saying so (a small model at
-temperature 1 loops now and then: 1 run in 5 on a 4B model at 32K depth in the lab). Canary fail, or a degenerate
-rep in the re-run → the receipt is `VOID`.
+temperature 1 loops now and then: 1 run in 5 on a 4B model at 32K depth in the lab). With several users the same holds for a
+round. Canary fail, a degenerate rep in the re-run, or degenerate output in two rounds of one level → the receipt is `VOID`.
 
 ## 5b. Conformance — the doctor runs first
 
@@ -190,7 +208,7 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
 - **Per-run draw** (§2): outputs cannot be precomputed, memorized or cached ahead of the run, and a drafter tuned to
   the pool gains only what a good general drafter gains on varied text.
 - **Replay**: every decode prompt is different, so two identical long outputs can only come from replayed or cached
-  generation. Any two decode outputs with the same sha256 → `VOID`.
+  generation. Any two outputs of 400 characters or more with the same sha256 → `VOID`, in a first pass and with several users too.
 - **Bandwidth roofline** (CLI, loopback): a decode step must read every active weight at least once, so a
   single-step engine cannot exceed `peak memory bandwidth ÷ active weight bytes`. Active bytes are read from the
   weights' own headers (GGUF, or safetensors + `config.json`): every always-on tensor, routed experts scaled by
@@ -228,6 +246,7 @@ exception is the counting check, which has to send an answer back as it came.
 | Output held back, then released fast | three answers at the full length and three at a quarter of it: the long answers must not come more than 1.25× faster than the short ones, nor may their first token come later by more than 20 % of their decode time | `VOID` |
 | Text that arrives in large pieces | the most tokens of a decode answer that came at one moment (within 1 ms), as a share of the answer, median over the decode rows. Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several. Something on the way that collects text, such as a proxy, hides when it was written; Chrome and Edge do so themselves over HTTP/2 (§8). For several users in the web runner see §3 | over 6 %: *weakened* ("an answer arrives as it is written"); over 20 %: `VOID` |
 | Fewer tokens generated than reported | a row reporting more tokens than were asked for; and three answers sent back as prompts, where the server's own count must be within 1.15× of what it reported generating | `VOID` |
+| Another model than the one named | with a reference for this model (`--fidelity-ref`; none is published yet), the share of next tokens that are the ones the original weights pick, over the reference's probes. It asks without chance (temperature 0), and some of them three times, to see whether the server answers steadily | under 50 %: `VOID`. Where it does not, it may be the right model drawing its words by chance: *weakened*, and `VOID` under 20 %. No answer: *weakened* ("same next token as the reference") |
 | Prompt tokens over-counted | with a reference for this model (`--fidelity-ref`; none is published yet), tokens per filler word must match it within 3 %; without one they must lie between 0.5 and 2.5; the figure at the end of the run must be within 5 % of calibration | `VOID` |
 | A wait inside the timed prompt | the client's prefill rate against the server's own at every depth from 4K up (§2) | *weakened* under 80 % |
 | Context dropped | two markers planted in the middle of a prompt at the deepest prefill depth with room to answer must both come back | *weakened* ("deep context is read"): a small model can fail this honestly |
@@ -247,13 +266,19 @@ receipt written or edited by hand and hashed again (§8b). The answer to all fou
 ## 6. Conditions that void a receipt
 
 - **The answers**: the canary fails (§5), alone or with several users at once; a cell whose output degenerates again in its
-  one re-run; degenerate output at any level of the concurrency curve; identical outputs for different prompts (§5c).
-- **The prompt**: a cold rep that was served from cache beyond the chat format's own opening (§2).
+  one re-run; degenerate output in two rounds of one level of the concurrency curve; identical outputs for different prompts (§5c).
+- **The prompt**: a cold request that was served from cache beyond the chat format's own opening (§2).
 - **The speed**: a decode cell above 1.25× the bandwidth roofline with nothing to explain it, or above 16× whatever explains
   it (§5c).
 - **The counts**: more generated tokens reported than were asked for, and every check of §5d marked `VOID` in its table.
 - **The clock** (web runner): the measuring worker stalled in more than 10 % of the requests for one user, or in every rep of
   a cell.
+
+Three of these no later pass can make good: a cold prompt that was known already, more tokens reported than were asked for, and the
+same output for two prompts. They void the run in a cell's first pass, and in a round that did not count, as they do in the rows
+that the readings come from. `verify` looks for all three again, and refuses a receipt that shows one and is not marked void.
+(Before release 0.2.3 the first pass was not looked at, and the finding that another model answered voided nothing. Before release 0.2.1 it was not even kept, so an older receipt with a cell
+that was run again cannot be checked for this.)
 
 A *blocked* doctor result produces no receipt at all. A void run still writes one, with its reasons: it is evidence too.
 
@@ -275,8 +300,9 @@ spec version and release, the client that made it (`cli` with a hash of the `pli
 time, endpoint class (`loopback`, `own-address`, or `remote`), the time a request that needs no model takes there and back
 (`rtt_ms_median`: the program measures it for a remote server; the web runner always, because an address of this computer can
 be the near end of a tunnel; the card shows it from 5 ms up), engine and build as reported by the server, model id, every request field the client sent (sampling, thinking/effort settings), the
-workload sha, every rep row, the first pass of a cell that was run again, the cell readings, the concurrency curve with four
-numbers for every stream (`streams`: its first and its last token in ms after the level's first request, its tokens, its TTFT), the canary, the derived tasks, the hardware block (read or
+workload sha, every rep row, the first pass of a cell that was run again, the cell readings, the concurrency curve with every round
+(`rounds`) and six fields for every stream in it (`streams`: its first and its last token in ms after the round's first request, its
+tokens, its TTFT, how many tokens of its prompt the server knew already, and the checksum of its text), the canary, the derived tasks, the hardware block (read or
 self-declared, and marked which), and a **reproduce command**.
 
 **What is left out.** A receipt is made to be posted, so the fields that hold addresses, paths, commands and a server's error
@@ -284,14 +310,24 @@ texts are masked before the hash is taken: names and addresses of a private netw
 folder `<user>`, a key or password `<key>`. Only what can be recognized is masked. A name that nothing marks as one stays:
 read the start command in a receipt before you post it. `--no-mask` keeps everything but the keys.
 
-**Request settings.** Only sampling and thinking settings may be added to the bench's requests. The keys the bench
+**Request settings.** Sampling and thinking settings may be added to the bench's requests. The keys the bench
 sets itself (`model`, `messages`, `prompt`, `max_tokens`, `max_completion_tokens`, `n_predict`, `stream`,
 `stream_options`, `n`, `seed`, `stop`, `best_of`, `echo`) are refused before a run starts: merged in, they would cut
-decode short, stop per-token timing or replace the run's own seeds. On the command line settings are words, which every
+decode short, stop per-token timing or replace the run's own seeds. Settings that change what is measured are refused too: the
+length of an answer (`ignore_eos`, `min_tokens`, ...), what the server may reuse or knows beforehand (`cache_salt`, `cache_prompt`,
+`prediction`, ...), what an answer may hold (`response_format`, `grammar`, `logit_bias`, `tools`, ...), and work besides writing it
+(`logprobs`, ...). A name that is on no list is sent as written, because servers learn new settings all the time, and is named as
+below. On the command line settings are words, which every
 shell passes on as they are: `--extra temperature=1.0 top_p=0.95 top_k=20`, with a dot for a setting inside another
-(`chat_template_kwargs.enable_thinking=false`); JSON works too. The web runner offers presets ("Standard" =
-temperature 1.0, top_p 0.95, top_k 20, the recommended one; "The server's own" = send nothing) and records the
-preset (`request_preset`) and the thinking choice (`thinking`) beside `request_extra`.
+(`chat_template_kwargs.enable_thinking=false`); JSON works too. Both clients send the standard sampling settings unless told otherwise: temperature 1.0,
+top_p 0.95, top_k 20. (Before release 0.2.3 the program sent only what `--extra` said.) With sampling settings of your own, only those are sent; with none among your settings, the standard ones go along. "The server's
+own" sends none (`--preset server`). The receipt records which it was (`request_preset`: `standard`, `server` or `custom`) and, from
+the web runner, the thinking choice (`thinking`), beside `request_extra`.
+
+**What is not standard is named.** A standard run has five rounds, answers of 512 tokens and the standard sampling settings.
+Whatever departs from that, and any setting the program does not know, stands in the receipt (`not_standard`), in the label
+("not standard: 1 round instead of 5, answers of 128 tokens instead of 512") and on the card. Such a run is valid; it only does not
+compare with a standard one. Thinking settings are not in that list: they stand in the receipt.
 
 **Visuals.** The web runner usually shares the GPU it measures. Its animation is drawn on software canvases at
 10 frames a second, with no CSS animation; the receipt records `visuals: on|off`. (Decode at depth
@@ -345,7 +381,8 @@ server's own by 2 to 5 ms at 8 users in Chrome and Edge and by 10 to 18 ms in Fi
 `Plimsoll 0.2 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
 
 `@` stands for the tokens in front of the answer, or for the length of the text that was read; `canary` for the questions
-answered right; `#` for the start of the checksum. The format of the weights is added where the model's name does not say
+answered right; `#` for the start of the checksum. What is not standard stands before the canary ("not standard: ..."), and
+`VOID` after it. The format of the weights is added where the model's name does not say
 it, and the highest speed against the bandwidth ceiling where it is above 1×, with the reason, or "unexplained". The
 checksum cannot cover a line that ends in the checksum: `verify` writes the label again from the receipt and compares.
 
@@ -355,7 +392,9 @@ A receipt is self-reported. `plimsoll.py verify`, and the verify page on the sit
 written into it, that every reading (the median of each cell) follows from its own raw rows to within 0.006, which leaves room for
 rounding to two places (a browser rounds halves up, Python to the even neighbor), and that the label is the one
 the receipt gives; where the bandwidth ceiling was checked, it is graded again. Since release 0.2.2 a receipt carries the times of
-every stream of the concurrency curve, and the figures for several users are worked out from them again. The spread, the energy
+every stream of the concurrency curve, and the figures for several users are worked out from them again; since 0.2.3 so are the
+reasons why a round was left out, and what is not standard about the run (§8). A receipt that shows one of the three faults no
+later pass makes good (§6), or that another model answered (§5d), has to be marked void. The spread, the energy
 and the task times are covered by the hash alone, and in older receipts so are the figures for several users. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
 
 It does not show that the run took place on the hardware named. The hash is not a signature, the seed is drawn on the

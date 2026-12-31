@@ -14,10 +14,21 @@ from plimsoll import FACTS
 WORDS = ("harbour lantern copper meadow signal orbit thread canyon velvet ember quartz willow anchor prism falcon "
          "marble tundra cobalt saffron ripple granite hollow summit drift kernel beacon fathom gossamer lattice").split()
 PREFILL_TOK_S, DECODE_S_PER_TOK, CTX = 400000, 0.002, 40000
-BUSY = threading.Lock(); STATE = {"last": 0, "echo": 0, "settles": 0}         # tokens of the request before this one; echoes answered; throwaway requests seen
+BUSY = threading.Lock(); STATE = {"last": 0, "echo": 0, "settles": 0, "asked": {}}         # tokens of the request before this one; echoes answered; throwaway requests seen; how often each measured prompt came
 CHEAT = {"replay": False, "wrong": False, "cached": False, "opening": 0, "more": 0, "busy": False, "loop": 0,                   # the tests switch these on to prove each one is caught
          "burst": 0,      # N: hold a long answer back, then stream it N times faster (a buffering proxy)
          "clump": 0,      # N: every N tokens leave together, N times later (something on the way collects them)
+         "first": "",     # what goes wrong once, in a first pass that is also uneven, so that it is measured again: cached (one prompt known already) | over (one count too high) | twice (one answer to two prompts)
+         "early": 0,      # N: in the first N rounds of four users one answer ends after 4 tokens, before the others begin
+         "cloop": 0,      # N: this many answers get stuck on one word while several users ask
+         "turned": (),    # rounds of four users in which one of them is turned away
+         "dead": (),      # rounds of four users in which nobody gets an answer
+         "breaks": 0,     # one of four answers breaks off after 100 tokens, every time (2: from a server that reports its count with every token)
+         "mixed": 0,      # two users: 1 first nobody gets an answer, then every answer ends early; 2 the other way round
+         "single": False, # one answer at a time: the next one waits until it is done
+         "stops": 0,      # N: with several users every answer ends by itself after N tokens
+         "strict": False, # refuse a setting it does not know, as some servers do with top_k
+         "fickle": 0,     # share of the fidelity probe that is answered by chance, another word every time
          "ptok": 0,       # F: report F times the prompt tokens really read
          "ctok": 0,       # F: generate 1/F of the tokens asked for and report all of them
          "trunc": False,  # read only the first 2,000 tokens of a long prompt, report every one
@@ -77,6 +88,7 @@ def answer(q, n):
     r = random.Random(0 if CHEAT["replay"] else zlib.crc32(q.encode()))   # replay: the same text whatever was asked
     if CHEAT["loop"] and n >= 128 and " decode_" in q[:80]:                                         # loop: this many long answers get stuck on one word, each differently
         CHEAT["loop"] -= 1; return [r.choice(WORDS) + " "] * n
+    if CHEAT["cloop"] and " conc c" in q[:80]: CHEAT["cloop"] -= 1; return [r.choice(WORDS) + " "] * n
     return [r.choice(WORDS) + " " for _ in range(n)]
 
 
@@ -100,33 +112,54 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path == "/v1/completions":                                # raw completion, one token: the fidelity probe
             pr = req["prompt"]; h = zlib.crc32(pr.encode())
             if CHEAT["key"]: t = CHEAT["key"].get(pr, "")
+            elif random.random() < CHEAT["fickle"]: t = random.choice(WORDS)
             else: t = WORDS[(h + (7 if CHEAT["other"] else 0) * (h >> 3) + (1 if CHEAT["quant"] and (h >> 8) % 1000 < CHEAT["quant"] * 1000 else 0)) % len(WORDS)]
             b = json.dumps({"choices": [{"text": t, "finish_reason": "length"}], "usage": {"prompt_tokens": int(len(pr.split()) * 1.3) + 1, "completion_tokens": 1}}).encode()
             self.send_response(200); self.cors(); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if CHEAT["busy"] and not BUSY.acquire(blocking=False):                # a single-stream engine: a second request at once is turned away
             self.send_response(503); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
+        if CHEAT["single"]: BUSY.acquire()
         try: self.reply(req)
         finally:
-            if CHEAT["busy"]: BUSY.release()
+            if CHEAT["busy"] or CHEAT["single"]: BUSY.release()
+
+    def refuse(self, code, say):
+        b = json.dumps({"error": say}).encode(); self.send_response(code); self.cors(); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
     def reply(self, req):
         q = req["messages"][-1]["content"]; n = req.get("max_tokens", 16); read = int(len(q.split()) * 1.3) + 12
         pt = int(read * (CHEAT["ptok"] or 1)) + int(CHEAT["opening"] or 0)       # a chat format with a long fixed opening: counted in the prompt, reused every time
         if CHEAT["trunc"]: read = min(read, 2000)
+        if CHEAT["strict"] and "top_k" in req: return self.refuse(400, "Unrecognized request argument: top_k")
+        c4 = re.match(r"\[plimsoll \S+ conc c4 r(\d+) s(\d+) ", q); rnd = int(c4.group(1)) if c4 else None
+        if c4 and (rnd in (CHEAT["dead"] or ()) or rnd in (CHEAT["turned"] or ()) and c4.group(2) == "0"): return self.refuse(503, "busy")
+        if CHEAT["stops"] and " conc c" in q[:80]: n = min(n, int(CHEAT["stops"]))
+        if CHEAT["mixed"] and " conc c2 " in q[:80]:                              # of the first two rounds one ends early and one gets no answer
+            if (" r0 " in q[:80]) == (CHEAT["mixed"] == 1): return self.refuse(503, "busy")
+            n = 60
+        if c4 and rnd < CHEAT["early"]:
+            if c4.group(2) == "0": n = 4
+            else: nap(0.15)
+        once, slow = "", 1; m = re.match(r"\[plimsoll (\S+ (\w+) r(\d+)) ", q) if CHEAT["first"] else None
+        if m:
+            STATE["asked"][m.group(1)] = seen = STATE["asked"].get(m.group(1), 0) + 1; bad = "prefill_4k" if CHEAT["first"] == "cached" else "decode_code_0"
+            if seen == 1 and m.group(2) == bad: once, slow = CHEAT["first"] if m.group(3) == "1" else "", 4 if m.group(3) == "2" else 1
+            if seen == 1 and CHEAT["first"] == "twice" and m.group(2) == "decode_json_0" and m.group(3) == "1": once = "twice"
         make = max(1, int(n / CHEAT["ctok"])) if CHEAT["ctok"] and n >= 64 else n
-        toks = answer(q, make); full = len(toks) >= make; pace = CHEAT["pace"] or DECODE_S_PER_TOK
+        toks = answer("one text for two prompts" if once == "twice" else q, make); full = len(toks) >= make; pace = (CHEAT["pace"] or DECODE_S_PER_TOK) * slow
         self.send_response(200); self.cors(); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
         if CHEAT["pause"]: nap(CHEAT["pause"] * STATE["last"] / 1000)
         STATE["last"] = read; STATE["settles"] += " settle s" in q[:80]
-        nap(read / (CHEAT["read"] or PREFILL_TOK_S))
+        nap(read / (CHEAT["read"] or PREFILL_TOK_S) * slow)
         if CHEAT["burst"] and len(toks) >= 32: nap(len(toks) * pace * (1 - 1 / CHEAT["burst"])); pace /= CHEAT["burst"]
         held = b""
         for i, t in enumerate(toks, 1):
-            held += ("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}]}) + "\n\n").encode()
+            held += ("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}], **({"usage": {"prompt_tokens": pt, "completion_tokens": i}} if CHEAT["breaks"] == 2 else {})}) + "\n\n").encode()
             if not CHEAT["clump"] or i % CHEAT["clump"] == 0 or i == len(toks): self.wfile.write(held); self.wfile.flush(); held = b""
             nap(pace)
+            if CHEAT["breaks"] and c4 and c4.group(2) == "0" and i == 100: self.close_connection = True; return
         fin = {"choices": [{"delta": {}, "finish_reason": "length" if full else "stop"}]}
-        use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
+        use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks) + 50 * (once == "over"), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] or once == "cached" else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
         if CHEAT["read"]: use["timings"] = {"cache_n": use["usage"]["prompt_tokens_details"]["cached_tokens"], "prompt_per_second": CHEAT["read"], "predicted_per_second": 1 / pace}
         if CHEAT["silent"]: del use["usage"]["prompt_tokens_details"]; use.pop("timings", None)
         for o in (fin, use): self.wfile.write(("data: " + json.dumps(o) + "\n\n").encode())
@@ -144,5 +177,5 @@ if __name__ == "__main__":
         if k == "key":
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); import plimsoll
             CHEAT["key"] = dict(zip(plimsoll.fid_probes(plimsoll.fid_text()), json.load(open(v, encoding="utf-8"))["answers"]))
-        else: CHEAT[k] = v if k in ("echo", "name", "locked") else float(v)
+        else: CHEAT[k] = v if k in ("echo", "name", "locked", "first") else float(v)
     s = serve(int(sys.argv[1]) if len(sys.argv) > 1 else 31080); print("stand-in engine on http://127.0.0.1:%d" % s.server_address[1]); s.serve_forever()
