@@ -140,11 +140,11 @@
 </div></section>
 <nav class="more" aria-label="More"><a href="https://plimsollbench.com/about/#cli">The program<span>power, up to 64 users, and it reads your hardware</span></a><a href="https://plimsollbench.com/baseline/">How fast is your card?<span>our numbers for eight cards</span></a><a href="https://plimsollbench.com/verify/">Check a receipt<span>yours or anyone's</span></a><a href="https://plimsollbench.com/spec/">Every rule<span>version 0.2, a draft</span></a></nav>
 </main>
-<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.3</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
+<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.4</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
 <script src="../card/card.js"></script><script src="worker.js"></script>
 <script>
 "use strict";
-const SPEC = "0.2", RELEASE = "0.2.3", $ = id => document.getElementById(id);
+const SPEC = "0.2", RELEASE = "0.2.4", $ = id => document.getElementById(id);
 // [tokens the card really read, null or "cached"] for one cold-prompt request: the CLI's cold_read, same rule (SPEC 2)
 // Safari counts http://127.0.0.1 and http://localhost as mixed content on an https page and never sends the request (bugs.webkit.org 171934, open since 2017; seen in Safari 26.3 on 30 December 2026)
 const SHUT = location.protocol === "https:" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Android/.test(navigator.userAgent);

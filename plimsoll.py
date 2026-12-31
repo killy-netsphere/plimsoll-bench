@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plimsoll v0.2.3 — decode/prefill speed standard, reference CLI. Standard library only.
+"""Plimsoll v0.2.4 — decode/prefill speed standard, reference CLI. Standard library only.
 
     python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra temperature=1.0 top_p=0.95 top_k=20] [--out receipt.json]
     python plimsoll.py verify receipt.json        # recompute every reading from the rep rows
@@ -10,7 +10,7 @@ receipt VOID with the reason — it is never silently corrected.
 import argparse, decimal, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 SPEC = "0.2"                                                                  # the rules, stamped into every receipt
-RELEASE = "0.2.3"                                                             # this program: counts up with every change. SPEC does when older numbers no longer compare
+RELEASE = "0.2.4"                                                             # this program: counts up with every change. SPEC does when older numbers no longer compare
 VOCAB = ("ledger lantern harbor quartz orbit meadow cipher anvil willow ember canyon falcon velvet prism tundra galleon thistle "
          "mosaic beacon ridge saffron glacier compass kestrel marble harvest cobalt juniper atlas tide furnace lattice").split()
 TOPICS = ["tidal power", "the printing press", "coral reefs", "railway signalling", "bread fermentation", "volcanic islands",
@@ -546,8 +546,16 @@ def tell(info, cl, out, quiet):
 
 
 def run_cmd(argv, timeout=15):
-    try: return subprocess.run(argv, capture_output=True, text=True, timeout=timeout).stdout
+    """What a tool of the system prints. A letter in another encoding than expected must not end the run: it is replaced."""
+    try: return subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout).stdout or ""
     except Exception: return ""
+
+def run_ps(cmd, timeout=15):
+    """What a PowerShell command prints, every letter as it is. PowerShell writes in the console's old encoding, which has no Chinese
+    and in which an umlaut is another byte than in the rest of Windows. So the text comes as the numbers of its letters."""
+    out = run_cmd(["powershell", "-NoProfile", "-Command", f"$o=@(&{{{cmd}}}) -join [string][char]10;[int[]][char[]]$o -join ' '"], timeout)
+    try: return b"".join(int(x).to_bytes(2, "little") for x in out.split()).decode("utf-16-le", "replace").strip()
+    except (ValueError, OverflowError): return ""
 
 def _cmdline(pid):
     """The command line as one string. An argument with a space in it gets quotes, so that it can be told from the next one."""
@@ -560,9 +568,8 @@ def server_proc(port):
     or compose file. Linux: `ss` names the pid only for the caller's own processes, so a server run by another user (a
     container's root) is found by its command line instead: the one process whose argv names this port."""
     if platform.system() == "Windows":
-        out = run_cmd(["powershell", "-NoProfile", "-Command",
-                       f"$p=(Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue|Select -First 1).OwningProcess;"
-                       f"if($p){{\"$p|\"+(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine}}"]).strip()
+        out = run_ps(f"$p=(Get-NetTCPConnection -LocalPort {port} -State Listen -ErrorAction SilentlyContinue|Select -First 1).OwningProcess;"
+                     f"if($p){{\"$p|\"+(Get-CimInstance Win32_Process -Filter \"ProcessId=$p\").CommandLine}}")
         pid, _, argv = out.partition("|")
         return (pid or None, argv or None, "listening socket") if out else (None, None, None)
     out = run_cmd(["ss", "-ltnpH", f"sport = :{port}"])
@@ -1002,8 +1009,7 @@ def amd_gpu_state(gpus=None, root="/", ids=AMD_IDS):
 def amd_gpu_state_windows():
     """Windows: name, driver and PCI id from Win32_VideoController; memory size from the adapter's registry key, because
     AdapterRAM is 32-bit and stops at 4 GB. Nothing else is readable without a vendor SDK."""
-    out = run_cmd(["powershell", "-NoProfile", "-Command",
-                   "Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID | ConvertTo-Json -Compress"], timeout=30)
+    out = run_ps("Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID | ConvertTo-Json -Compress", timeout=30)
     try: ctl = json.loads(out)
     except ValueError: return None
     mem = {}
@@ -1043,7 +1049,7 @@ class Sampler:
         self.gpus, self.samples, self.proc = gpus, [], None
         if not shutil.which("nvidia-smi"): return
         self.proc = subprocess.Popen(["nvidia-smi", "--query-gpu=index,power.draw,temperature.gpu,clocks.sm,clocks.mem",
-                                      "--format=csv,noheader,nounits", "-lms", "250"], stdout=subprocess.PIPE, text=True)
+                                      "--format=csv,noheader,nounits", "-lms", "250"], stdout=subprocess.PIPE, text=True, errors="replace")
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -1819,7 +1825,14 @@ def export_workload(out):
     json.dump(w, open(out, "w", encoding="utf-8"), indent=1, ensure_ascii=False); print("wrote", out, WORKLOAD_SHA)
 
 
+def print_every_letter():
+    """Windows writes to a file or a pipe in its older encoding, which lacks most of the world's letters. One it lacks is written as its number (\\u5343) and no longer ends the run."""
+    for s in (sys.stdout, sys.stderr):
+        try: s.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError, OSError): pass                    # no output at all, or not Python's own
+
 def main():
+    print_every_letter()
     ap = argparse.ArgumentParser(description=f"Plimsoll v{RELEASE} — decode/prefill speed standard")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")

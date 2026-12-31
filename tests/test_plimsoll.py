@@ -757,6 +757,29 @@ class Small(unittest.TestCase):
         page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
         for line in ("hosts = [c.url, ...names.filter(u => !isHere(u))].map(hostOf), hide = o => hosts.reduce((x, h) => mask(x, h), o);", "receipt.model = hide(receipt.model);"): self.assertIn(line, page)
 
+    # ---- letters that Windows' older encoding does not have: they stopped the program until release 0.2.4
+    def test_a_name_in_other_letters_when_the_output_is_saved_to_a_file(self):
+        name = "/srv/\u6a21\u578b/\u5343\u95ee-Qwen4-\u00e9.gguf"; old = {**os.environ, "PYTHONIOENCODING": "cp1252"}      # as Windows writes to a file
+        def go(*a): p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), *a], cwd=tmp, env=old, capture_output=True, timeout=120); return p.returncode, p.stdout.decode("cp1252"), p.stderr.decode("cp1252")
+        with tempfile.TemporaryDirectory() as tmp, Engine(name=name) as url:
+            out = os.path.join(tmp, "r.json"); code, said, err = go("run", "--url", url, "--no-hw", "--reps", "1", "--gen", "64", "--canary-tokens", "64", "--out", out)
+            self.assertEqual(code, 0, err[-600:]); self.assertIn("\\u5343\\u95ee-Qwen4-\u00e9.gguf", said); self.assertIn("receipt valid", said)      # a letter it lacks as its number, one it has as it is
+            rec = json.load(open(out, encoding="utf-8")); self.assertEqual(rec["model"], name); self.assertIn("\u5343\u95ee-Qwen4-\u00e9.gguf", rec["label"])       # the receipt keeps every letter
+            for want, a in ((0, ("doctor", "--url", url)), (0, ("verify", out)), (0, ("card", out, "--no-png")), (1, ("verify", os.path.join(tmp, "\u6ca1\u6709.json")))):
+                with self.subTest(cmd=a[0], want=want): code, said, err = go(*a); self.assertEqual(code, want, err[-600:]); self.assertNotIn("Traceback", err)
+
+    def test_a_tool_that_prints_unreadable_letters_ends_nothing(self):
+        for b in (b"a\x81b", b"a\xffb", b"a\xc3"): self.assertTrue(P.run_cmd([sys.executable, "-c", "import sys; sys.stdout.buffer.write(%r)" % b]).startswith("a"), b)
+        self.assertEqual(P.run_cmd(["no-such-tool-here"]), "")
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell is read on Windows only")
+    def test_the_start_command_of_a_server_keeps_its_letters(self):
+        self.assertEqual(P.run_ps("'\u00fc\u5343' + [char]0xD83D + [char]0xDE00; 'ab c' * 5000"), "\u00fc\u5343\U0001f600\n" + "ab c" * 5000); self.assertEqual(P.run_ps("throw 'no'"), "")
+        path = "D:/J\u00fcrgen/\u5343\u95ee/\u041c\u043e\u0434\u0435\u043b\u044c.gguf"
+        p = subprocess.Popen([sys.executable, "-c", "import socket, sys; s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(); print(s.getsockname()[1], flush=True); sys.stdin.read()", "-m", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try: pid, argv, _ = P.server_proc(int(p.stdout.readline())); self.assertEqual(pid, str(p.pid)); self.assertTrue(argv.endswith("-m " + path), ascii(argv[-80:]))
+        finally: p.communicate(b"")
+
     def test_web_runner_masks_with_the_same_table(self):                     # no browser here: the runner's patterns are pinned to the program's, character for character
         html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); at = html.index("const MASKS = [")
         for pat, flags, to in P.MASKS: at = html.index('[String.raw`%s`, "%s", "%s"]' % (pat, flags, to.replace("\\", "$")), at)              # all of them, in the same order

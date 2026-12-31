@@ -1,6 +1,6 @@
 # Plimsoll Bench — a decode/prefill speed standard for LLM serving
 
-Version 0.2.3. Its rules are version 0.2, a draft, open for testing. Site and browser runner: https://plimsollbench.com/
+Version 0.2.4. Its rules are version 0.2, a draft, open for testing. Site and browser runner: https://plimsollbench.com/
 Questions, broken runs and anything that confused you: open an issue here, or write to hello@netsphere.com.ai.
 
 A Plimsoll line is the mark on a ship's hull that shows how deep it may sit. This one shows how fast a model serves as
