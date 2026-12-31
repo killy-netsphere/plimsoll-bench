@@ -394,10 +394,11 @@ class Cheats(unittest.TestCase):
         self.assertTrue(85 < q["same_top"] < 99 and "void" not in q); self.assertIn("does not look like", o["void"])
 
     def test_a_server_that_refuses_a_setting_says_which(self):
+        plain = {**os.environ, "PYTHONIOENCODING": "utf-8"}                             # Windows writes to a pipe in its older encoding
         with tempfile.TemporaryDirectory() as tmp, Engine(strict=True) as url:
-            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "run", "--url", url, "--no-hw", "--out", os.path.join(tmp, "r.json")], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "run", "--url", url, "--no-hw", "--out", os.path.join(tmp, "r.json")], cwd=tmp, env=plain, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr
             self.assertNotEqual(p.returncode, 0); self.assertIn("Unrecognized request argument: top_k", said); self.assertIn("--preset server", said); self.assertNotIn("Traceback", said)
-            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "doctor", "--url", url, "--extra", "top_k=5"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr; self.assertIn("take it out of --extra", said); self.assertNotIn("--preset server", said)
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), "doctor", "--url", url, "--extra", "top_k=5"], cwd=tmp, env=plain, capture_output=True, text=True, encoding="utf-8", timeout=60); said = p.stdout + p.stderr; self.assertIn("take it out of --extra", said); self.assertNotIn("--preset server", said)
             self.assertIsNone(run(url, tmp, "--preset", "server")[1]["void"])
 
     def test_a_bad_reference_path_stops_before_measuring(self):

@@ -124,7 +124,7 @@ the most useful kind. A receipt is self-reported until someone else reproduces i
 python -m unittest discover -s tests -v
 ```
 
-No GPU, no model, no network: five to ten minutes, depending on the computer. A whole run goes against `tests/stand_in_engine.py`; the verifier is
+No GPU, no model, no network: about ten minutes. A whole run goes against `tests/stand_in_engine.py`; the verifier is
 shown an edited receipt, a forged one, one with another label and one with another total for several users; a replaying server, a wrong-answering server, a server that serves "cold"
 prefill from cache, one that holds its output back, one whose text arrives in large pieces, one that misreports its token
 counts and one that answers with another model than the reference's are each shown to end in VOID; a model that only rewrites the canary's strings a little is shown not to; the weight-header readers are checked on
