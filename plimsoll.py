@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Plimsoll v0.2 — decode/prefill speed standard, reference CLI. Standard library only.
+"""Plimsoll v0.2.1 — decode/prefill speed standard, reference CLI. Standard library only.
 
-    python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra JSON] [--out receipt.json]
+    python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra temperature=1.0 top_p=0.95 top_k=20] [--out receipt.json]
     python plimsoll.py verify receipt.json        # recompute every reading from the rep rows
 
 The rules live in SPEC.md; this file is their reference implementation. A rule broken during a run stamps the
 receipt VOID with the reason — it is never silently corrected.
 """
-import argparse, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.parse, urllib.request, zlib
+import argparse, decimal, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
-SPEC = "0.2"
+SPEC = "0.2"                                                                  # the rules, stamped into every receipt
+RELEASE = "0.2.1"                                                             # this program: a fix that changes no rule and no reading counts up here only
 VOCAB = ("ledger lantern harbor quartz orbit meadow cipher anvil willow ember canyon falcon velvet prism tundra galleon thistle "
          "mosaic beacon ridge saffron glacier compass kestrel marble harvest cobalt juniper atlas tide furnace lattice").split()
 TOPICS = ["tidal power", "the printing press", "coral reefs", "railway signalling", "bread fermentation", "volcanic islands",
@@ -143,6 +144,14 @@ def try_json(url, body=None, timeout=5):
     try: return http_json(url, body, timeout)
     except Exception: return None
 
+NEEDS_KEY = "the server asks for a key (HTTP %s), and Plimsoll cannot send one. Start it without a key for the test"
+
+def why_not(url):
+    """Why url gave nothing, in words: an answer that refuses is not the same as no answer."""
+    try: http_json(url); return "its answer could not be read"
+    except urllib.error.HTTPError as e: return NEEDS_KEY % e.code if e.code in (401, 403) else f"it answers HTTP {e.code}"
+    except Exception as e: return str(getattr(e, "reason", "") or e)
+
 def log(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
@@ -154,15 +163,96 @@ RESERVED_KEYS = ("model", "messages", "prompt", "max_tokens", "max_completion_to
                  "n", "seed", "stop", "best_of", "echo")
 STANDARD_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # the web runner's recommended preset
 
+_NAME = re.compile(r"\s*([A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)\s*[=:]\s*(.*?)\s*", re.S)
+
+def _split(s):
+    """s cut at the commas that stand outside brackets and quotes."""
+    out, depth, q = [""], 0, ""
+    for ch in s:
+        if q: q = "" if ch == q else q
+        elif ch in "\"'": q = ch
+        elif ch in "{[": depth += 1
+        elif ch in "}]": depth -= 1
+        if ch == "," and not depth and not q: out.append("")
+        else: out[-1] += ch
+    return [x for x in out if x.strip()]
+
+def _value(v):
+    """One value as it was typed: JSON, a number, true/false/null in any spelling, one plain word, or an object whose quotes a shell took away.
+    Anything else is an error. A setting that is only nearly understood would be measured without a word about it."""
+    try: return json.loads(v)
+    except ValueError: pass
+    if v.lower() in ("true", "false", "null", "none"): return {"true": True, "false": False}.get(v.lower())
+    if re.fullmatch(r"[+-]?\d+", v): return int(v)
+    if re.fullmatch(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", v): return float(v)
+    if re.fullmatch(r"[A-Za-z][\w.+/-]*", v): return v
+    if v[:1] == "{" and v[-1:] == "}": return _settings(_split(v[1:-1]))
+    if v[:1] == "[" and v[-1:] == "]": return [_value(x.strip()) for x in _split(v[1:-1])]
+    if _NAME.fullmatch(v): return _settings([v])                              # a:b:1, what bash makes of {"a":{"b":1,"c":2}} without quotes around it
+    raise ValueError(f"cannot read the value {v!r}")
+
+def _settings(words):
+    """name=value, name:value or outer.inner=value, each word one setting, as one object."""
+    out = {}
+    def put(d, name, v):
+        if isinstance(d.get(name), dict) and isinstance(v, dict):
+            for k2, v2 in v.items(): put(d[name], k2, v2)
+        elif name in d: raise ValueError(f"{name} is set twice")
+        else: d[name] = v
+    for w in words:
+        m = _NAME.fullmatch(w)
+        if not m: raise ValueError(f"cannot read {w!r}")
+        *path, last = m.group(1).split("."); v = {last: _value(m.group(2))}
+        for x in reversed(path): v = {x: v}
+        for name, x in v.items(): put(out, name, x)
+    return out
+
 def parse_extra(s):
+    """--extra as one object: words (temperature=1.0 top_p=0.95), which every shell passes on as they are, or JSON, also where the shell took its quotes away."""
     if not s: return {}
-    try: v = json.loads(s)
-    except json.JSONDecodeError as e: sys.exit(f"--extra is not valid JSON: {e}. Example: --extra '{json.dumps(STANDARD_SAMPLING)}'")
-    if not isinstance(v, dict): sys.exit("--extra must be a JSON object, e.g. {\"temperature\": 1.0}")
+    words = [s] if isinstance(s, str) else list(s); t = " ".join(words).strip()
+    if len(t) > 1 and t[0] == t[-1] == "'": t = t[1:-1].strip()               # the Command Prompt passes single quotes on
+    try: v = _value(t) if t[:1] in "{[" else _settings(words)
+    except ValueError as e: sys.exit(f"--extra: {e}. Write settings as words, the same in every shell: --extra {' '.join(extra_words(STANDARD_SAMPLING))}. JSON works too.")
+    if not isinstance(v, dict): sys.exit("--extra must be settings with names, e.g. --extra temperature=1.0")
     bad = [k for k in v if k in RESERVED_KEYS]
     if bad: sys.exit(f"--extra may not set {', '.join(bad)}: the bench sets these itself on every request. "
                      "Pass only sampling and thinking settings (temperature, top_p, top_k, chat_template_kwargs, reasoning_effort, ...).")
     return v
+
+def extra_words(d, outer=""):
+    """The same settings as words again, or None if one of them does not fit into a word."""
+    out = []
+    for name, v in d.items():
+        if not re.fullmatch(r"[A-Za-z_][\w-]*", name): return None
+        if v and isinstance(v, dict):
+            inner = extra_words(v, outer + name + ".")
+            if inner is None: return None
+            out += inner; continue
+        t = v if isinstance(v, str) else json.dumps(v)
+        try: back = _value(t)
+        except ValueError: return None
+        if type(back) is not type(v) or back != v or not re.fullmatch(r"[\w.+/-]+", t): return None
+        out.append(f"{outer}{name}={t}")
+    return out
+
+def _quote(x):
+    """One argument as it has to be typed in this system's shell. A path with a space in it gets double quotes: mask_args knows it by them."""
+    if re.fullmatch(r"[\w+=:./\\-]+" if os.name == "nt" else r"[\w@%+=:,./-]+", x): return x           # PowerShell makes two arguments of a,b
+    if os.name == "nt": return '"' + re.sub(r'(\\*)("|$)', lambda m: m.group(1) * 2 + ('\\"' if m.group(2) else ""), x) + '"'
+    import shlex
+    return f'"{x}"' if not re.search(r'["$`\\!]', x) else shlex.quote(x)
+
+def command(argv, extra):
+    """The command that repeats this run, written so that it can be pasted into a shell again."""
+    out, i = [], 0
+    while i < len(argv):
+        x = argv[i]; i += 1
+        if x.startswith("--e") and "--extra".startswith(x.split("=", 1)[0]):
+            while "=" not in x and i < len(argv) and not argv[i].startswith("-"): i += 1
+        else: out.append(x)
+    if extra: out += ["--extra"] + (extra_words(extra) or [json.dumps(extra)])
+    return "python plimsoll.py " + " ".join(map(_quote, out))
 
 
 # ---------------------------------------------------------------- the one measured request
@@ -216,32 +306,98 @@ def endpoint_class(host):
     except OSError: pass
     return "remote"
 
-_IP = re.compile(r"(?<![\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)")
-_HOME = re.compile(r"(/home/|/Users/|[A-Za-z]:[\\/]+Users[\\/]+)[^/\\\s\"']+")
+# ---- what does not belong in a receipt that is made to be posted: the network's addresses and names, what signs a person in, whose home folder it is.
+# MASKS is in the web runner too, character for character; a test holds the two together. No look-behind in it: Safari before 16.4 cannot read such a pattern.
+# What stands before a user's folder: /home/, /Users/ and \Users\ in any spelling, also on a share or a mount (\\nas\Users\, /mnt/c/Users/,
+# \\wsl.localhost\Ubuntu\home\); /media/ only when two more folders follow, which is where a Linux desktop puts a user's disks (/media/NAME/DISK/).
+_DIR = r"([\\/]home[\\/]+|[\\/][Uu][Ss][Ee][Rr][Ss][\\/]+|[\\/]media[\\/]+(?=[^\\/\"]+[\\/]+[^\\/\"]+[\\/]))"
+MASKS = (                                                                      # (pattern, flags, what stands there afterwards), one after the other
+    (_DIR + r"[^\\/\"]+", "", r"\1<user>"),                                    # in a path the name goes up to the next separator, whatever is in it: John Smith, O'Brien
+    (r"(^|[ \t\"'=])([\\/]{2})(?!(?:wsl(?:\.localhost|\$)|[?.])[\\/])[^\\/ \t\"']+(?=[\\/])", "", r"\1\2<host>"),   # the server of a share: \\nas\models, //nas/models
+    (r"(:\/\/)[^\/ \t\"']+@", "", r"\1<user>@"),                               # http://name:password@
+    (r"([?&][A-Za-z0-9_.-]*(?:key|token|secret|signature|sig|password|passwd|pwd|auth)=)[^& \t\"'#]+", "i", r"\1<key>"),   # ?api_key=
+    (r"(^|[^\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)", "", r"\1<host>"),            # an IPv4 address, but 127.0.0.1 and 0.0.0.0 say nothing
+    (r"(^|[^A-Za-z0-9_:.])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?:%[A-Za-z0-9]+)?(?![A-Za-z0-9_:.])", "", r"\1<host>"),   # IPv6: shortened with ::, or all eight groups (a PCI address or a MAC address has fewer)
+    (r"(^|\/\/|[^A-Za-z0-9_.\/\\-])(?:[A-Za-z0-9_-]+\.)+(?:localdomain|local|lan|home\.arpa|home|internal|intranet|corp|private|lab|ts\.net)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", "i", r"\1<host>"),       # box.lan, gpu2.home.lan: names that only exist inside a network
+    (r"(:\/\/(?:<user>@)?)(?!localhost(?![A-Za-z0-9_.-]))[A-Za-z0-9_-]+(?![A-Za-z0-9_.-])", "i", r"\1<host>"),            # http://box: a name without a dot is one of a private network, too
+)
+_MASKS = [(re.compile(pat, re.A | (re.I if fl else 0)), to) for pat, fl, to in MASKS]
+_HOME_ARG = re.compile(_DIR + r"[^\\/\"\s:;,=|<>]+(?:(?: (?!-)[^\\/\"\s:;,=|<>&]+)+(?=[\\/]))?")   # in a command line, outside quotes: one word, and more only if they lead to a separator
+# Options whose value is a machine, or a list of them: --host, --rpc, --master-addr, --dist-init-addr; and OLLAMA_HOST= in front of a command
+_HOST_ARG = re.compile(r"((?:^|[\s\"'])(?:--?(?:(?:[\w-]*[-_])?(?:host|hostname|addr|address|ip)|rpc(?:[-_]servers?)?|bind|head[-_]node)|(?:[A-Z][A-Z0-9_]*_)?(?:HOST|HOSTNAME|ADDR|ADDRESS))(?:\s*=\s*|\s+)\"?)(?!-)([^\s\"]+)")
+# Options whose value is a key, a token or a password; all values of --api-key, which takes several. Not --max-tokens, --eos-token, --api-key-file, --ssl-keyfile
+_KEY_ARG = re.compile(r"(?i)((?:^|[\s\"'])--?(?:([\w-]*api[-_]?keys?)|[\w-]*(?:api|admin|access|secret|auth|private|horde|master)[-_]?(?:key|token)s?|hf[-_]?token|hft|[\w-]*passw(?:or)?d|pwd|(?:[\w-]*[-_])?(?:auth|secret|credentials?)|bearer|token|key)(?:\s*=\s*|\s+))(?!-)((?:\"[^\"]*\"|'[^']*'|[^\s\"']+)(?:\s+(?!-|&&|\|)(?:\"[^\"]*\"|'[^']*'|[^\s\"']+))*)")
+_KEY_ENV = re.compile(r"((?:^|[\s\"'])(?:[A-Z][A-Z0-9_]*_)?(?:API_KEYS?|ACCESS_KEY|SECRET_KEY|TOKEN|SECRET|PASSWORD|PASSWD)=)(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)")
+_KEY_SHAPE = re.compile(r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?(?:\w+ +)?)[^\s\"']+|\b()(?:hf_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{16,}|nvapi-[\w-]{16,})|((?:^|[\s\"'=:]))sk-[\w-]{20,}")
+
+def _net(s, host=None):
+    """s without the names and addresses of a network. host is the endpoint's own name, which can be any name; it is replaced where it stands as a whole one."""
+    if host and host.lower() not in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        s = re.sub(r"(?ai)(^|[^A-Za-z0-9_.-])" + re.escape(host) + r"(?![A-Za-z0-9_-]|\.[A-Za-z0-9])", r"\1<host>", s)
+    for pat, to in _MASKS[1:]: s = pat.sub(to, s)
+    return s
 
 def mask(o, host=None):
-    """Every string inside o with network addresses and home-folder user names replaced. The endpoint's own host name,
-    any IPv4 address except 127.0.0.1 and 0.0.0.0 -> <host>; /home/NAME, /Users/NAME, C:\\Users\\NAME -> the same with <user>.
-    Nothing a reading or a check depends on is touched: ports, flags, file names and model names stay."""
+    """Every string inside o without the network's addresses and names (<host>), the names of home folders (<user>), and passwords or keys in
+    an address (<key>). A string is one address, one path or one name. Nothing that a reading or a check depends on is touched: ports, flags,
+    file names and model names stay. A name that nothing marks as one stays too (/data/alice/): whoever posts a receipt looks it over first."""
     if isinstance(o, dict): return {k: mask(v, host) for k, v in o.items()}
     if isinstance(o, list): return [mask(v, host) for v in o]
-    if not isinstance(o, str): return o
-    if host and host not in ("127.0.0.1", "localhost", "::1"): o = o.replace(host, "<host>")
-    return _HOME.sub(lambda m: m.group(1) + "<user>", _IP.sub("<host>", o))
+    return _net(_MASKS[0][0].sub(_MASKS[0][1], o), host) if isinstance(o, str) else o
 
-MASKED_FIELDS = (("server", ("url", "model", "model_path")), ("hardware", ("server_argv", "weights_path", "weights_path_in_container")))
+def _hide_hosts(m):
+    """The value of --host, --rpc and their like: one machine or a list of them, each with its port."""
+    def one(v):
+        q = re.match(r"((?:[A-Za-z][\w+.-]*://)?)(\[[^\]]*\]|[^:/]*)(.*)", v, re.S); name = q.group(2).strip("[]").lower()
+        return v if not name or name.isdigit() or "<" in name or name in ("localhost", "127.0.0.1", "0.0.0.0", "::", "::1", "*") else q.group(1) + "<host>" + q.group(3)
+    return m.group(1) + ",".join(map(one, m.group(2).split(",")))
 
-def mask_receipt(rec, host):
-    """Mask the fields of a receipt that hold addresses or paths, and only those: a 4-part version number is not an address.
+def mask_args(s, host=None):
+    """The same for a command line: a path in quotes is one path; outside quotes a space may end it, so a name is taken with care."""
+    if not s: return s
+    s = re.sub(r'"[^"]*"|[^"]+', lambda m: (_MASKS[0][0] if m.group(0)[0] == '"' else _HOME_ARG).sub(r"\1<user>", m.group(0)), s)
+    return _HOST_ARG.sub(_hide_hosts, _net(s, host))
+
+def hide_keys(s):
+    """A command line without its keys: the values of --api-key, --token, --password and their like, NAME_TOKEN=, and what has the shape of a known kind of token."""
+    if not s: return s
+    def arg(m):
+        rest = "" if m.group(2) else re.sub(r"^(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)", "", m.group(3))   # only --api-key takes several
+        return m.group(1) + "<key>" + rest
+    s = _KEY_ENV.sub(r"\1<key>", _KEY_ARG.sub(arg, s))
+    return _KEY_SHAPE.sub(lambda m: (m.group(1) or m.group(3) or "") + "<key>", s)
+
+def login_name():
+    """The name this program's user signed in with: a folder of that name is theirs wherever it stands (/data/alice/)."""
+    import getpass
+    try: return getpass.getuser()
+    except Exception: return ""
+
+MASKED_FIELDS = (("server", ("url", "model", "model_path")), ("hardware", ("server_argv", "weights_path", "weights_path_in_container")), ("fidelity", ("reference", "error")))
+
+def mask_receipt(rec, host, user=""):
+    """Mask the fields of a receipt that hold addresses, paths or a server's error text, and only those: a 4-part version number is not an address.
     The model id is one of them: llama.cpp reports the weights' full path as the id, home folder and all."""
-    for k in ("reproduce", "model"): rec[k] = mask(rec.get(k), host)
-    for blk, keys in MASKED_FIELDS: rec[blk] = {k: (mask(v, host) if k in keys else v) for k, v in rec[blk].items()}
+    own = re.compile(r"(?i)([\\/])" + re.escape(user) + r"(?=[\\/\"'\s]|$)") if len(user) > 1 else None
+    def one(f, v): v = f(v, host); return own.sub(r"\1<user>", v) if own and isinstance(v, str) else v
+    rec["reproduce"] = one(mask_args, rec.get("reproduce")); rec["model"] = one(mask, rec.get("model"))
+    for blk, keys in MASKED_FIELDS:
+        if rec.get(blk): rec[blk] = {k: (one(mask_args if k in ("server_argv", "error") else mask, v) if k in keys else v) for k, v in rec[blk].items()}
+    for part in ("weights", "weights_active"):
+        w = (rec.get("hardware") or {}).get(part)
+        if isinstance(w, dict) and w.get("error"): rec["hardware"][part] = dict(w, error=one(mask_args, w["error"]))
+    for c in (rec.get("integrity") or []) + (rec.get("conformance") or []):
+        if "did not run" in str(c.get("detail")): c["detail"] = one(mask_args, c["detail"])
+    for can in ("canary", "canary_concurrent"):
+        c = rec.get(can) or {}
+        for x in (c.get("items") or []) + (c.get("again") or []):
+            if x.get("refused") and x.get("answer"): x["answer"] = one(mask_args, x["answer"])
 
 def discover(url):
     info = {"url": url}
     props = try_json(url + "/props")
     models = try_json(url + "/v1/models")
-    if models is None: sys.exit(f"cannot reach {url}/v1/models")
+    if models is None: sys.exit(f"cannot read {url}/v1/models: {why_not(url + '/v1/models')}")
     m0 = (models.get("data") or [{}])[0]
     info["model"] = m0.get("id"); info["ctx_limit"] = m0.get("max_model_len")
     if props and props.get("build_info"):
@@ -280,8 +436,9 @@ def doctor(url, extra, model=None, quiet=False):
     try:
         dr = random.Random(); m = cl.chat(f"[plimsoll doctor {nonce} a]\n" + gen_prompt("prose", dr)[0], 256, 1)
     except Exception as e:
-        add("streaming chat completions", "blocked", f"POST /v1/chat/completions failed: {str(e)[:160]}")
-        return {"engine": info, "checks": out, "blocked": True}
+        code = getattr(e, "code", None)
+        add("streaming chat completions", "blocked", NEEDS_KEY % code if code in (401, 403) else f"POST /v1/chat/completions failed: {str(e)[:160]}")
+        return tell(info, cl, out, quiet)
     add("streaming chat completions", "ok" if m["events"] >= 2 else "blocked",
         f"{m['events']} streamed deltas" + ("" if m["events"] >= 2 else " — TTFT and decode cannot be separated"))
     if not m["_usage_seen"] or m["prompt_tokens"] is None:
@@ -315,9 +472,13 @@ def doctor(url, extra, model=None, quiet=False):
     if all(r and r["first"] is not None for r in res):
         ov = res[0]["first"] < res[1]["last"] and res[1]["first"] < res[0]["last"]
         add("concurrent streams", "ok" if ov else "info", "two streams overlap (the server batches)" if ov else "the server ran two streams one after the other; the concurrency curve will be flat")
+    return tell(info, cl, out, quiet)
+
+def tell(info, cl, out, quiet):
+    """The doctor's table, printed whether or not a rule is blocked: a refusal without its reason helps nobody."""
     blocked = any(c["status"] == "blocked" for c in out)
     if not quiet:
-        print(f"\nPlimsoll Bench doctor · {url} · {info.get('engine')} {info.get('engine_build') or ''} · {cl.model}\n")
+        print(f"\nPlimsoll doctor · {info['url']} · {info.get('engine')} {info.get('engine_build') or ''} · {cl.model}\n")
         mark = {"ok": "  ok      ", "weakened": "  WEAKENED", "blocked": "  BLOCKED ", "info": "  info    "}
         for c in out: print(f"{mark[c['status']]}  {c['rule']:<38} {c['detail']}")
         print("\n" + ("BLOCKED: this endpoint cannot carry a Plimsoll receipt until the blocked rules are met." if blocked else
@@ -330,8 +491,10 @@ def run_cmd(argv, timeout=15):
     except Exception: return ""
 
 def _cmdline(pid):
-    try: return open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "replace").strip()
+    """The command line as one string. An argument with a space in it gets quotes, so that it can be told from the next one."""
+    try: a = open(f"/proc/{pid}/cmdline", "rb").read().decode("utf-8", "replace").rstrip("\0").split("\0")
     except Exception: return None
+    return " ".join(f'"{x}"' if len(a) > 1 and re.search(r"\s", x) and '"' not in x else x for x in a).strip()
 
 def server_proc(port):
     """(pid, argv, how it was found) of the process listening on the port — read from the OS, never from a container name
@@ -1153,7 +1316,7 @@ class Run:
             try: ref = json.load(open(a.fidelity_ref, encoding="utf-8")); n_ = len(fid_probes(fid_text()))
             except (OSError, ValueError) as e: sys.exit(f"--fidelity-ref cannot be used: {e}. Nothing was measured.")
             if not isinstance(ref, dict) or ref.get("n") != n_ or len(ref.get("answers") or []) != n_ or not ref.get("text_sha"): sys.exit("--fidelity-ref is not a reference for this probe text. Nothing was measured.")
-        log(f"plimsoll {SPEC} · {self.info.get('engine')} {self.info.get('engine_build') or ''} · {self.cl.model} · ctx limit {self.limit} · tier {a.tier}")
+        log(f"plimsoll {RELEASE} · {self.info.get('engine')} {self.info.get('engine_build') or ''} · {self.cl.model} · ctx limit {self.limit} · tier {a.tier}")
         hw = None
         if self.info["loopback"] and not a.no_hw:
             pid, argv, argv_by = self.proc; mp = a.weights or self.info.get("model_path")
@@ -1181,10 +1344,11 @@ class Run:
         for rep in range(a.reps):
             cs = cells[:]; rng.shuffle(cs); order.append([c["id"] for c in cs])
             for c in cs: self.do(c, rep)
-        summ = self.summarise(cells)
+        summ = self.summarise(cells); first_pass = []
         for s in [x for x in summ if x["noisy"] or "degenerate" in x["flags"]]:  # one re-run of a noisy cell, or of one where a rep looped; then report it as it is
             deg = "degenerate" in s["flags"]
             c = next(x for x in cells if x["id"] == s["id"]); log(f"re-running {'cell with a degenerate rep' if deg else 'noisy cell'} {c['id']}")
+            first_pass.append({"cell": c["id"], "why": "degenerate" if deg else "noisy", "rows": [r for r in self.rows if r["cell"] == c["id"]]})   # counts for nothing, and stays in the receipt
             self.rows = [r for r in self.rows if r["cell"] != c["id"]]
             for rep in range(a.reps): self.do(c, rep)
             if deg:
@@ -1225,14 +1389,15 @@ class Run:
         if hw and gd:
             ck = {k2: [g[k2] for g in gd if g.get(k2) is not None] for k2 in ("sm_mhz", "mem_mhz")}
             hw["clocks_decode"] = {k2: [min(v), max(v)] for k2, v in ck.items() if v}
-        rec = {"plimsoll": SPEC, "client": "cli", "client_sha": CLIENT_SHA, "tier": a.tier, "started": started, "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        rec = {"plimsoll": SPEC, "release": RELEASE, "client": "cli", "client_sha": CLIENT_SHA, "tier": a.tier, "started": started, "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                "workload_sha": WORKLOAD_SHA, "server": self.info, "model": self.cl.model, "request_extra": self.cl.extra,
                "generated_tokens": a.gen, "reps": a.reps, "calibration": {"overhead_tokens": self.overhead, "opening_tokens": self.opening, "tokens_per_word": round(self.tpw, 4)},
                "hardware": hw or ({"source": "self-declared", "text": declared} if declared else {"source": "none"}),
                "hardware_declared": declared, "canary": can, "canary_concurrent": conc_can, "cells": summ, "concurrency": conc,
-               "soak": soak, "order": order, "rows": self.rows, "void": self.void or None,
+               "soak": soak, "order": order, "rows": self.rows, "first_pass": first_pass, "void": self.void or None,
                "conformance": [c for c in self.conf["checks"]], "weakened": [c["rule"] for c in self.conf["checks"] if c["status"] == "weakened"] or None,
-               "integrity": integ, "fidelity": fid, "reproduce": "python plimsoll.py " + " ".join(sys.argv[1:])}
+               "integrity": integ, "fidelity": fid, "reproduce": hide_keys(command(sys.argv[1:], self.cl.extra))}
+        if hw: hw["server_argv"] = hide_keys(hw["server_argv"])                # a key never belongs in a receipt, --no-mask or not
         for c in integ:
             if c["status"] == "weakened": rec["conformance"].append(c); rec["weakened"] = (rec["weakened"] or []) + [c["rule"]]
         if hw and self.proc[0] and self.gpu_vendor == "nvidia" and (self.gpu_by or "").startswith("all GPUs") and run_cmd(["nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader"]).strip():
@@ -1244,7 +1409,7 @@ class Run:
         th = [r["thinking"] for r in self.rows if r.get("kind") == "decode"]; rec["thinking_seen"] = f"{sum(th)} of {len(th)} decode answers" if th else None
         rec["masked"] = not a.no_mask
         if not a.no_mask:                                                     # a receipt is made to be posted: keep the owner's network and user name out of it
-            mask_receipt(rec, urllib.parse.urlparse(a.url).hostname)
+            mask_receipt(rec, urllib.parse.urlparse(a.url).hostname, login_name())
         rec["draw_seed"] = str(self.seed); rec["gen_version"] = GEN_VERSION
         rec["roofline"] = rl = roofline(rec, a.bandwidth_gbs, a.speculative)
         if not rl["checked"]:
@@ -1287,6 +1452,10 @@ def k(n):
     return f"{n / 1000:.1f}K".replace(".0K", "K") if n >= 1000 else f"{n:.0f}"
 
 def label(rec):
+    """The one line people post, made from the receipt alone. The checksum cannot cover it, since the line ends in the checksum; verify writes it again and compares."""
+    web = rec.get("client") == "web"                                          # the browser rounds halves up (162.5 -> 163), Python to the even neighbor
+    def f(v, d=0): return f"{v:.{d}f}" if not web else str(decimal.Decimal(v).quantize(decimal.Decimal(1).scaleb(-d), decimal.ROUND_HALF_UP))
+    def kk(n): return "?" if n is None else (f(n / 1000, 1) + "K").replace(".0K", "K") if n >= 1000 else f(n)
     dec = sorted([c for c in rec["cells"] if c["kind"] == "decode" and c.get("cls") == "prose" and c["median"]], key=lambda c: c["depth"])
     pre = sorted([c for c in rec["cells"] if c["kind"] == "prefill" and c["median"]], key=lambda c: c["depth"])
     p32 = cell(rec, "prefill_32k") if cell(rec, "prefill_32k") and cell(rec, "prefill_32k")["median"] else (pre[-1] if pre else None)
@@ -1294,18 +1463,20 @@ def label(rec):
     gpu = gpu_short((hw.get("gpus") or [{}])[0].get("name", "")) if hw.get("source") == "read" and hw.get("gpus") else (rec.get("hardware_declared") or "hw undeclared")
     if hw.get("source") == "read" and len(hw.get("gpus") or []) > 1: gpu = f"{len(hw['gpus'])}× {gpu}"
     parts = [f"Plimsoll {rec['plimsoll']}"]
-    if dec: parts.append("decode " + " / ".join(f"{c['median']:.0f} @{k(c['depth']) if c['depth'] > 200 else '0'}" for c in [dec[0], dec[-1]][: 1 if len(dec) == 1 else 2]))
-    if p32: parts.append(f"prefill {k(p32['median'])} @{k(p32['depth'])}")
-    if rec["derived"].get("agent_turn_s"): parts.append(f"agent turn {rec['derived']['agent_turn_s']:.1f} s")
-    parts += [gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), os.path.basename(str(rec["model"]))]
+    if dec: parts.append("decode " + " / ".join(f"{f(c['median'])} @{kk(c['depth']) if c['depth'] > 200 else '0'}" for c in [dec[0], dec[-1]][: 1 if len(dec) == 1 else 2]))
+    if p32: parts.append(f"prefill {kk(p32['median'])} @{kk(p32['depth'])}")
+    if rec["derived"].get("agent_turn_s"): parts.append(f"agent turn {f(rec['derived']['agent_turn_s'], 1)} s")
+    parts += [gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), re.split(r"[\\/]", str(rec["model"]))[-1]]
     prec = (hw.get("weights_active") or {}).get("precision")                  # read from the weights; added only when the name does not say it
     la = (hw.get("weights_active") or {}).get("loaded_as")
     share = (hw.get("weights_active") or {}).get("precision_share")
     if prec and (la or prec.lower() not in parts[-1].lower()):               # a mixed file: the commonest format and its share of the bytes, not "X weights"
         parts.append((f"{prec} weights" if not share or share >= 0.9 else f"{share:.0%} {prec} by bytes") + (f", {la}" if la else ""))
     rl = rec.get("roofline") or {}
-    over = max([c["ratio"] for c in rl.get("cells") or []] or [0])
-    if over > 1: parts.append(f"{over:.1f}x memory ceiling ({'drafter' if rl.get('speculation_in_argv') else 'declared' if rl.get('speculation_declared') else 'bursts'})")
+    top = max(rl.get("cells") or [], key=lambda c: c["ratio"], default=None)
+    if top and top["ratio"] > 1:
+        why = "drafter" if rl.get("speculation_in_argv") else "declared" if rl.get("speculation_declared") else "bursts" if top["status"] == "speculative" else "unexplained"
+        parts.append(f"{top['ratio']:.1f}x memory ceiling ({why})")
     parts.append(f"canary {rec['canary']['passed']}/{rec['canary']['of']}")
     if rec.get("void"): parts.append("VOID")
     if rec.get("receipt_sha"): parts.append("#" + rec["receipt_sha"][:6])
@@ -1326,7 +1497,7 @@ def table(folder, tier=None):
         tt = cell(rec, "ttft_short"); rl = rec.get("roofline") or {}
         over = max([c["ratio"] for c in rl.get("cells") or []] or [0])
         wt = (wa.get("precision") or "") + (", " + wa["loaded_as"] if wa.get("loaded_as") else "")
-        rows.append([gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), os.path.basename(str(rec["model"])) + (f" ({wt})" if wt else ""),
+        rows.append([gpu, f"{rec['server'].get('engine')} {rec['server'].get('engine_build') or ''}".strip(), re.split(r"[\\/]", str(rec["model"]))[-1] + (f" ({wt})" if wt else ""),
                      rec.get("tier") + (" web" if rec.get("client") == "web" else ""),
                      f"{dec[0]['median']:.0f}" if dec else "", f"{dec[-1]['median']:.0f} @{k(dec[-1]['depth'])}" if len(dec) > 1 else "",
                      f"{k(pre[-1]['median'])} @{k(pre[-1]['depth'])}" if pre else "", f"{tt['median']:.0f} ms" if tt and tt["median"] else "",
@@ -1347,8 +1518,27 @@ def receipt_sha(rec):
     r = {k: v for k, v in rec.items() if k not in ("receipt_sha", "label")}
     return hashlib.sha256(json.dumps(canon(r), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
+def same_label(rec):
+    """Whether the stored label is the one this receipt gives. Releases before 0.2.1 (they left no "release") worded two parts of it in other ways, what the
+    weights are and why a speed is above the memory limit: there the rest of the line is compared."""
+    a, b = label(rec), str(rec["label"])
+    if rec.get("release"): return a == b
+    rest = lambda t: [x for x in t.split(" · ") if not re.search(r" weights(?:,|$)| by bytes(?:,|$)| memory ceiling ", x)]
+    return rest(a) == rest(b)
+
+def load_receipt(path):
+    """The receipt in a file, or None after a line that says what is wrong with the file."""
+    try:
+        with open(path, encoding="utf-8") as f: rec = json.load(f)
+    except OSError as e: print(f"cannot open {path}: {e.strerror}"); return None
+    except (ValueError, RecursionError): rec = None                           # no JSON, or not UTF-8
+    if isinstance(rec, dict) and isinstance(rec.get("cells"), list) and isinstance(rec.get("rows"), list) and isinstance(rec.get("receipt_sha"), str): return rec
+    print(f"{path} is not a receipt. A receipt has cells, rows and a receipt_sha."); return None
+
+
 def verify(path):
-    rec = json.load(open(path, encoding="utf-8")); ok = True
+    rec = load_receipt(path); ok = True
+    if rec is None: return False
     if receipt_sha(rec) != rec.get("receipt_sha"): print("HASH MISMATCH: receipt edited after the run"); ok = False
     for c in rec["cells"]:
         use = [r for r in rec["rows"] if r["cell"] == c["id"] and not r["flag"]]
@@ -1362,6 +1552,7 @@ def verify(path):
             print("ROOFLINE MISMATCH: stored grades differ from a re-grade"); ok = False
         if any(c["status"] == "void" for c in again["cells"]) and not rec.get("void"):
             print("ROOFLINE: a decode cell is over the ceiling unexplained, but the receipt is not VOID"); ok = False
+    if rec.get("label") and not same_label(rec): print(f"LABEL MISMATCH: the receipt gives\n  {label(rec)}\nand its label says\n  {rec['label']}"); ok = False
     print("receipt verifies" if ok else "receipt does NOT verify"); return ok
 
 
@@ -1383,11 +1574,14 @@ def find_browsers():
 def find_browser(): return (find_browsers() or [None])[0]
 
 def card(path, out_html=None, png=True, scale=2):
-    rec = json.load(open(path, encoding="utf-8"))
-    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "card", "card.js"), encoding="utf-8").read()
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "card", "card.js")
+    if not os.path.exists(src): print("no card drawn: that needs the folder card/ beside plimsoll.py. The receipt is complete without it."); return
+    rec = load_receipt(path)
+    if rec is None: return False
+    js = open(src, encoding="utf-8").read()
     data = json.dumps({k: v for k, v in rec.items() if k != "rows"}).replace("</", "<\\/")
     html = ('<!DOCTYPE html><html><head><meta charset="utf-8"><title>Plimsoll card</title>'
-            '<style>html,body{margin:0;width:1080px;height:1350px;overflow:hidden;background:#0B0A08}</style></head>'
+            '<style>html,body{margin:0;width:1080px;height:1350px;overflow:hidden;background:#060504}</style></head>'
             f'<body><div id="c"></div><script>{js}</script><script>PlimsollCard.render({data}, document.getElementById("c"));</script></body></html>')
     out_html = out_html or os.path.splitext(path)[0] + "-card.html"
     open(out_html, "w", encoding="utf-8").write(html); print("wrote", out_html)
@@ -1470,11 +1664,11 @@ def export_workload(out):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Plimsoll v0.2 — decode/prefill speed standard")
+    ap = argparse.ArgumentParser(description=f"Plimsoll v{RELEASE} — decode/prefill speed standard")
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--url", required=True); r.add_argument("--model")
-    r.add_argument("--extra", help="JSON merged into every request (sampling, thinking settings). Hold it fixed across anything you compare.")
+    r.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE", help="settings sent with every request, for sampling and thinking: temperature=1.0 top_p=0.95 top_k=20 chat_template_kwargs.enable_thinking=false. JSON works too. Hold them fixed across anything you compare.")
     r.add_argument("--tier", choices=["quick", "full"], default="quick")
     r.add_argument("--reps", type=int, default=5); r.add_argument("--gen", type=int, default=512)
     r.add_argument("--max-depth", type=int); r.add_argument("--max-conc", type=int, default=64)
@@ -1486,11 +1680,11 @@ def main():
     r.add_argument("--speculative", action="store_true", help="declare speculative decoding the argv does not show; required to exceed the bandwidth ceiling")
     r.add_argument("--weights", help="path to the weights file/dir, when the server's argv does not show it")
     r.add_argument("--bandwidth-gbs", type=float, help="peak memory bandwidth of the GPUs serving, if not in the NVIDIA/AMD spec table")
-    r.add_argument("--no-mask", action="store_true", help="keep network addresses and home-folder user names in the receipt (masked by default)")
+    r.add_argument("--no-mask", action="store_true", help="keep the names and addresses of your network and of your home folder in the receipt (by default they are hidden as far as they can be recognized; keys and tokens are always hidden)")
     r.add_argument("--fidelity-ref", help="a reference file for this model (fidelity/refs/): adds the same-top-token check and the tokenizer check")
     r.add_argument("--out", default=None)
     v = sub.add_parser("verify"); v.add_argument("receipt")
-    dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra")
+    dr = sub.add_parser("doctor"); dr.add_argument("--url", required=True); dr.add_argument("--model"); dr.add_argument("--extra", nargs="+", action="extend", metavar="NAME=VALUE")
     tb = sub.add_parser("table"); tb.add_argument("folder"); tb.add_argument("--tier", choices=("quick", "full"), help="only receipts of this tier")
     wk = sub.add_parser("workload"); wk.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "workload.json"))
     cd = sub.add_parser("card"); cd.add_argument("receipt"); cd.add_argument("--out"); cd.add_argument("--no-png", action="store_true"); cd.add_argument("--scale", type=int, default=2)
@@ -1504,20 +1698,20 @@ def main():
         if a.out: json.dump(run, open(a.out, "w", encoding="utf-8"), ensure_ascii=False)
         if a.make_ref:
             if not run["steady"]: sys.exit("refusing: this server does not answer a greedy request the same way twice")
-            json.dump(dict(run, name=a.name or run["model_id"], tokens_per_word=fid_tokens_per_word(a.url, run["model_id"])), open(a.make_ref, "w", encoding="utf-8"), ensure_ascii=False); print("wrote reference", a.make_ref, run["n"], "probes", run["seconds"], "s")
+            json.dump(dict(run, model_id=mask(run["model_id"]), name=a.name or mask(run["model_id"]), tokens_per_word=fid_tokens_per_word(a.url, run["model_id"])), open(a.make_ref, "w", encoding="utf-8"), ensure_ascii=False); print("wrote reference", a.make_ref, run["n"], "probes", run["seconds"], "s")
         if a.ref: print(json.dumps(fid_compare(run, json.load(open(a.ref, encoding="utf-8")))))
         return
     if a.cmd == "verify": sys.exit(0 if verify(a.receipt) else 1)
     if a.cmd == "doctor": sys.exit(1 if doctor(a.url, parse_extra(a.extra), a.model)["blocked"] else 0)
     if a.cmd == "table": return table(a.folder, a.tier)
     if a.cmd == "workload": return export_workload(a.out)
-    if a.cmd == "card": return card(a.receipt, a.out, not a.no_png, a.scale)
+    if a.cmd == "card": sys.exit(1 if card(a.receipt, a.out, not a.no_png, a.scale) is False else 0)
     rec = Run(a).go()
     out = a.out or f"plimsoll-{time.strftime('%Y%m%d-%H%M%S')}.json"
     json.dump(rec, open(out, "w", encoding="utf-8"), indent=1)
     print("\n" + rec["label"]); print("void: " + "; ".join(rec["void"]) if rec["void"] else "receipt valid"); print("wrote", out)
     try: card(out)                                                            # the receipt is the result; the card is a picture of it
-    except OSError as e: print(f"card not drawn ({e}): the card needs the card/ folder beside plimsoll.py. The receipt is complete.")
+    except OSError as e: print(f"no card drawn ({e}). The receipt is complete without it.")
 
 
 if __name__ == "__main__":

@@ -27,17 +27,29 @@ CHEAT = {"replay": False, "wrong": False, "cached": False, "opening": 0, "more":
          "quant": 0,      # share of fidelity answers that differ from the "original" (a quantised file)
          "other": False,  # a different model altogether answers the fidelity probe
          "nocomp": False, # refuse the raw completion endpoint, as some engines do
+         "name": "",      # the model id the server reports, in place of "stand-in" (llama.cpp reports the path of the file)
+         "locked": "",    # who asks for a key: models (only the list of models) | chat (only the answers, as llama.cpp does) | all
+         "silent": False, # leave out how much of a prompt was reused, as some engines do
          "key": None}     # {prompt: answer}: the published reference used as an answer key, whatever model is loaded
 
 
-COARSE = os.name == "nt" and sys.version_info < (3, 11)                       # there time.sleep wakes up to 16 ms late: longer than a token of this engine
+def lateness(s, n):
+    """How late a pause of s seconds ends on this computer, in seconds: the third quartile of n tries."""
+    late = []
+    for _ in range(n): t = time.perf_counter(); time.sleep(s); late.append(time.perf_counter() - t - s)
+    return sorted(late)[n * 3 // 4]
+
+
+# Some computers end a pause late: Windows before Python 3.11 by up to 16 ms, a shared Mac by more. A token of this engine takes 2 ms.
+# Where that is so, the last part of every pause is waited out awake.
+LATE = max(lateness(0.002, 12), lateness(0.05, 4)); AWAKE = max(0.02, 2 * LATE) if LATE > 0.0015 else 0
 
 
 def nap(s):
     """A pause that ends on time."""
-    if not COARSE: return time.sleep(s)
+    if not AWAKE: return time.sleep(s)
     end = time.perf_counter() + s
-    if s > 0.03: time.sleep(s - 0.02)
+    if s > 1.5 * AWAKE: time.sleep(s - AWAKE)
     while time.perf_counter() < end: time.sleep(0)
 
 
@@ -75,12 +87,14 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204); self.cors(); self.send_header("Content-Length", "0"); self.end_headers()
     def do_GET(self):
-        if self.path == "/v1/models": b, code = json.dumps({"data": [{"id": "stand-in", "max_model_len": CTX, "owned_by": "stand-in"}]}).encode(), 200
+        if self.path == "/v1/models" and CHEAT["locked"] in ("models", "all"): b, code = b'{"error":"Unauthorized"}', 401
+        elif self.path == "/v1/models": b, code = json.dumps({"data": [{"id": CHEAT["name"] or "stand-in", "max_model_len": CTX, "owned_by": "stand-in"}]}).encode(), 200
         else: b, code = b"{}", 404
         self.send_response(code); self.cors(); self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if CHEAT["locked"] in ("chat", "all"): self.send_response(401); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path == "/v1/completions" and CHEAT["nocomp"]: self.send_response(404); self.cors(); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path == "/v1/completions":                                # raw completion, one token: the fidelity probe
             pr = req["prompt"]; h = zlib.crc32(pr.encode())
@@ -111,6 +125,7 @@ class H(http.server.BaseHTTPRequestHandler):
         fin = {"choices": [{"delta": {}, "finish_reason": "length" if full else "stop"}]}
         use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
         if CHEAT["read"]: use["timings"] = {"cache_n": use["usage"]["prompt_tokens_details"]["cached_tokens"], "prompt_per_second": CHEAT["read"], "predicted_per_second": 1 / pace}
+        if CHEAT["silent"]: del use["usage"]["prompt_tokens_details"]; use.pop("timings", None)
         for o in (fin, use): self.wfile.write(("data: " + json.dumps(o) + "\n\n").encode())
         self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush(); self.close_connection = True
 
@@ -126,5 +141,5 @@ if __name__ == "__main__":
         if k == "key":
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")); import plimsoll
             CHEAT["key"] = dict(zip(plimsoll.fid_probes(plimsoll.fid_text()), json.load(open(v, encoding="utf-8"))["answers"]))
-        else: CHEAT[k] = v if k == "echo" else float(v)
+        else: CHEAT[k] = v if k in ("echo", "name", "locked") else float(v)
     s = serve(int(sys.argv[1]) if len(sys.argv) > 1 else 31080); print("stand-in engine on http://127.0.0.1:%d" % s.server_address[1]); s.serve_forever()

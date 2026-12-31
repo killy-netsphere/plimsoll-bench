@@ -41,7 +41,7 @@ class WholeRun(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
-        with Engine() as url: cls.path, cls.rec = run(url, cls.tmp)
+        with Engine(name="C:/Users/Alice B. Smith/models/stand-in.gguf") as url: cls.path, cls.rec = run(url, cls.tmp)
 
     def test_valid_and_verifies(self):
         r = self.rec
@@ -73,20 +73,42 @@ class WholeRun(unittest.TestCase):
             r["receipt_sha"] = P.receipt_sha(r)                                # a forger recomputes the hash; the raw rows still disagree
         ok, said = quiet(P.verify, self._edited(ch)[0]); self.assertFalse(ok); self.assertIn("MISMATCH decode_prose_0", said)
 
+    def test_a_changed_label_is_refused(self):                                # the label is not in the checksum, so it is written again and compared
+        for a, b in (("decode ", "decode 9"), ("canary 16/16", "canary 16/16 "), ("Plimsoll 0.2", "Plimsoll 0.3"), ("stand-in.gguf", "other.gguf")):
+            with self.subTest(change=b): ok, said = quiet(P.verify, self._edited(lambda r: r.update(label=r["label"].replace(a, b, 1)))[0]); self.assertFalse(ok); self.assertIn("LABEL MISMATCH", said)
+        ok, said = quiet(P.verify, self._edited(lambda r: r.pop("label"))[0]); self.assertTrue(ok)        # a receipt without its label: nothing false is said
+
+    def test_a_label_from_an_older_release_still_verifies(self):               # 0.1 and 0.2 worded what the weights are, and why a speed is above the ceiling, in other ways
+        def old(r): r.pop("release"); r["hardware"]["weights_active"] = {"precision": "Q5_K", "precision_share": 0.45}; r["receipt_sha"] = P.receipt_sha(r); r["label"] = P.label(r).replace("45% Q5_K by bytes", "Q5_K weights")
+        self.assertTrue(quiet(P.verify, self._edited(old)[0])[0])
+        def new(r): old(r); r["release"] = "0.2.1"; r["receipt_sha"] = P.receipt_sha(r); r["label"] = P.label(r).replace("45% Q5_K by bytes", "Q5_K weights")
+        self.assertFalse(quiet(P.verify, self._edited(new)[0])[0])
+        def lie(r): old(r); r["label"] = r["label"].replace("decode ", "decode 9", 1)
+        self.assertFalse(quiet(P.verify, self._edited(lie)[0])[0])
+
+    def test_above_the_ceiling_without_a_reason_is_called_unexplained(self):
+        rec = json.loads(json.dumps(self.rec)); at = lambda ratio, status, **kw: P.label(dict(rec, roofline=dict({"cells": [{"id": "decode_prose_0", "ratio": 0.9, "status": "ok"}, {"id": "decode_json_0", "ratio": ratio, "status": status}]}, **kw)))
+        self.assertIn("1.1x memory ceiling (unexplained)", at(1.1, "above-roofline")); self.assertIn("1.6x memory ceiling (bursts)", at(1.6, "speculative"))
+        self.assertIn("1.6x memory ceiling (drafter)", at(1.6, "speculative", speculation_in_argv=True)); self.assertNotIn("ceiling", at(1.0, "ok"))
+
     @unittest.skipUnless(shutil.which("node") and os.path.exists(os.path.join(ROOT, "site", "verify", "verify.js")), "needs node and the site's verifier")
     def test_the_browser_verifier_reads_a_receipt_as_the_cli_does(self):
         want = {}
         for i, wa in enumerate((None, {"precision": "Q8_0", "precision_share": 0.722}, {"precision": "NVFP4", "precision_share": 0.899}, {"precision": "Q4_0", "precision_share": 0.9}, {"precision": "Q4_K", "precision_share": None},
                                 {"precision": "BF16", "precision_share": 0.625, "loaded_as": "fp8"}, {"precision": "IQ4_NL", "precision_share": 0.125})):
             rec = json.loads(json.dumps(self.rec)); rec["hardware"]["weights_active"] = wa; rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
-            p = os.path.join(self.tmp, "mix%d.json" % i); json.dump(rec, open(p, "w", encoding="utf-8")); want[p] = rec["label"]; self.assertTrue(quiet(P.verify, p)[0])
+            p = os.path.join(self.tmp, "mix%d.json" % i); json.dump(rec, open(p, "w", encoding="utf-8")); want[p] = [True, True, rec["label"]]; self.assertTrue(quiet(P.verify, p)[0])
+        rec["label"] = rec["label"].replace("decode ", "decode 9", 1); p = os.path.join(self.tmp, "lie.json"); json.dump(rec, open(p, "w", encoding="utf-8")); want[p] = [False, False, P.label(rec)]; self.assertFalse(quiet(P.verify, p)[0])
         js = """const fs=require("fs"); globalThis.window=globalThis; (0,eval)(fs.readFileSync(process.argv[1],"utf8"));
                 (async()=>{ const o=[]; for (const p of process.argv.slice(2)) { const r=await window.PlimsollVerify.verify(fs.readFileSync(p,"utf8")); o.push([r.ok, r.labelMatches, r.labelDerived]); } console.log(JSON.stringify(o)); })();"""
         out = subprocess.run(["node", "-e", js, os.path.join(ROOT, "site", "verify", "verify.js"), *want], capture_output=True, text=True, encoding="utf-8", timeout=60)
-        self.assertEqual(json.loads(out.stdout or "null"), [[True, True, l] for l in want.values()], out.stderr[-400:])
+        self.assertEqual(json.loads(out.stdout or "null"), list(want.values()), out.stderr[-400:])
 
     def test_receipt_names_its_client_and_is_masked(self):
         self.assertEqual(self.rec["client"], "cli"); self.assertEqual(self.rec["client_sha"], P.CLIENT_SHA); self.assertTrue(self.rec["masked"])
+        self.assertEqual((self.rec["plimsoll"], self.rec["release"]), (P.SPEC, P.RELEASE))
+        self.assertEqual(self.rec["model"], "C:/Users/<user>/models/stand-in.gguf"); self.assertIn(" stand-in.gguf ", self.rec["label"])
+        text = open(self.path, encoding="utf-8").read(); self.assertNotIn("Alice", text); self.assertNotIn("Smith", text)
 
     def test_card_html_is_written(self):
         html = self.path.replace(".json", "-card.html")
@@ -230,6 +252,25 @@ class Cheats(unittest.TestCase):
         rec = run(self.url_loop(1), self.tmp, "--gen", "160")[1]
         self.assertFalse(rec["void"])
         self.assertTrue(any("degenerate" in n for c in rec["cells"] for n in c["notes"]))
+        first = [x for x in rec["first_pass"] if x["why"] == "degenerate"]; self.assertEqual(len(first), 1)      # what was thrown away stays in the receipt, marked as such
+        self.assertTrue(any(r["flag"] == "degenerate" for r in first[0]["rows"])); self.assertTrue(all(r["cell"] == first[0]["cell"] for r in first[0]["rows"]))
+
+    # ---- a server that asks for a key: say so, and stop before measuring
+    def test_a_server_that_asks_for_a_key_says_so(self):
+        for how in ("models", "chat"):
+            for what in ("run", "doctor"):
+                with self.subTest(how=how, what=what), Engine(locked=how) as url:
+                    p = subprocess.run([sys.executable, os.path.join(ROOT, "plimsoll.py"), what, "--url", url, *(["--no-hw", "--out", os.path.join(self.tmp, "k.json")] if what == "run" else [])], capture_output=True, text=True, timeout=60)
+                    self.assertNotEqual(p.returncode, 0); self.assertIn("asks for a key", p.stdout + p.stderr); self.assertNotIn("Traceback", p.stderr)
+
+    def test_a_server_that_reports_no_cache_count_is_marked(self):
+        with Engine(silent=True) as url: rec = run(url, self.tmp)[1]
+        self.assertIsNone(rec["void"]); self.assertIn("cold prefill proven uncached", rec["weakened"])
+        self.assertTrue(all(r["note"] == "cache-unverified" for r in rec["rows"] if r["kind"] == "prefill")); self.assertIsNone(rec["derived"].get("agent_turn_s"))
+
+    def test_a_missing_card_folder_is_a_sentence_and_not_a_traceback(self):
+        alone = os.path.join(self.tmp, "alone"); os.mkdir(alone); shutil.copy(os.path.join(ROOT, "plimsoll.py"), alone); r = os.path.join(self.tmp, "x.json"); open(r, "w").write("{}")
+        p = subprocess.run([sys.executable, os.path.join(alone, "plimsoll.py"), "card", r], capture_output=True, text=True, timeout=60); self.assertIn("folder card/", p.stdout + p.stderr); self.assertNotIn("Traceback", p.stderr)
 
 
 class FullTier(unittest.TestCase):
@@ -372,6 +413,15 @@ class Amd(unittest.TestCase):
 
 
 class Small(unittest.TestCase):
+    def test_a_file_that_is_no_receipt_is_called_that(self):                 # not "edited after the run", and no traceback
+        with tempfile.TemporaryDirectory() as d:
+            for i, text in enumerate(('{"a": 1}', "[1, 2]", "3", "hello", "", '{"cells": [], "rows": []}', '{"cells": 1, "rows": [], "receipt_sha": "x"}')):
+                p = os.path.join(d, f"{i}.json")
+                with open(p, "w", encoding="utf-8") as f: f.write(text)
+                for command in (P.verify, P.card):
+                    with self.subTest(text=text, command=command.__name__): ok, said = quiet(command, p); self.assertIs(ok, False); self.assertIn("is not a receipt", said); self.assertNotIn("MISMATCH", said)
+            ok, said = quiet(P.verify, os.path.join(d, "none.json")); self.assertIs(ok, False); self.assertIn("cannot open", said)
+
     def test_hash_treats_whole_floats_as_integers(self):                     # the browser has one number type; both sides must agree
         self.assertEqual(P.receipt_sha({"a": 2.0, "b": [1.5, 3.0]}), P.receipt_sha({"a": 2, "b": [1.5, 3]}))
         self.assertNotEqual(P.receipt_sha({"a": 2}), P.receipt_sha({"a": 3}))
@@ -388,19 +438,116 @@ class Small(unittest.TestCase):
         self.assertEqual(P.mask("http://127.0.0.1:8080 0.0.0.0", "127.0.0.1"), "http://127.0.0.1:8080 0.0.0.0")
         self.assertEqual(P.mask({"n": 5, "l": ["10.1.2.3"]}), {"n": 5, "l": ["<host>"]})
 
+    # where a user's folder can be, and names that version 0.2 showed in part or in full
+    PLACES = (r"C:\Users\%s\m.gguf", r"c:\users\%s\models\m.gguf", "C:/Users/%s/m.gguf", r"C:\Users\%s", "/Users/%s/m.gguf", "/home/%s/m.gguf", "/mnt/c/Users/%s/m.gguf", r"\\nas\Users\%s\m.gguf",
+              r"\\wsl.localhost\Ubuntu\home\%s\m.gguf", "/media/%s/Disk 1/models/m.gguf", "/run/media/%s/Disk/m/m.gguf")
+    NAMES = ("alice", "Alice Smith", "Alice van der Berg", "O'Brien", "Alice - Work", "Alice & Bob", "J\u00f6rg M\u00fcller", "\u674e\u96f7")
+    NOBODY = ("org/model-7B", "/models/home.gguf", "/root/models/m.gguf", "/homework/alice/m.gguf", "/media/models/m.gguf", r"D:\models\Users.gguf", "/data/Qwen3-8B", "stand-in", "home/model")
+    def test_mask_takes_the_whole_name(self):
+        for p in self.PLACES:
+            for n in self.NAMES:
+                with self.subTest(path=p % n): self.assertEqual(P.mask(p % n), (p % "<user>").replace("nas", "<host>"))      # and the name of the share's server
+        for p in self.NOBODY: self.assertEqual(P.mask(p), p)
+
+    def test_mask_args_takes_the_name_and_leaves_the_options(self):
+        for line, want in (
+            (r'"C:\Users\Alice Smith\ll\llama-server.exe" -m "C:\Users\Alice Smith\m.gguf" -c 8192', r'"C:\Users\<user>\ll\llama-server.exe" -m "C:\Users\<user>\m.gguf" -c 8192'),
+            (r'llama-server --models-dir "C:\Users\Alice Smith" --port 80', r'llama-server --models-dir "C:\Users\<user>" --port 80'),
+            ("llama-server -m /mnt/c/Users/Alice Smith/m.gguf -c 8192", "llama-server -m /mnt/c/Users/<user>/m.gguf -c 8192"),      # Linux joins the arguments with spaces and no quotes
+            ("vllm serve --download-dir /home/alice --model org/name", "vllm serve --download-dir /home/<user> --model org/name"),
+            ("bash -c cd /home/alice && ./serve -m models/m", "bash -c cd /home/<user> && ./serve -m models/m"),
+            ("docker run -v /home/alice:/data x /home/bob/m.gguf", "docker run -v /home/<user>:/data x /home/<user>/m.gguf"),
+            ('x --extra {"a": "/home/alice", "b": 1} --out y/z.json', 'x --extra {"a": "/home/<user>", "b": 1} --out y/z.json')):
+            with self.subTest(line=line): self.assertEqual(P.mask_args(line), want)
+        self.assertIsNone(P.mask_args(None))
+
+    def test_keys_never_reach_a_receipt(self):
+        hf = "hf_" + "a1B2" * 8
+        for line, want in ((f"llama-server -hf org/m -hft {hf} --port 80", "llama-server -hf org/m -hft <key> --port 80"), (f"bash -c HF_TOKEN={hf} vllm serve", "bash -c HF_TOKEN=<key> vllm serve"),
+            ("sglang --admin-api-key=s3cret --tp 2", "sglang --admin-api-key=<key> --tp 2"), ('kobold --adminpassword "my pass" --port 5', "kobold --adminpassword <key> --port 5"), ("x --api-key abc", "x --api-key <key>")):
+            with self.subTest(line=line): self.assertEqual(P.hide_keys(line), want)
+        for line in ("x --api-key-file /etc/k --max-tokens 5 --eos-token-id 2 --image-token 7", "x --api-key --port 80", "hf_model_q4.gguf", None): self.assertEqual(P.hide_keys(line), line)
+
+    # ---- names and addresses of a network: which go, and what has a similar shape and stays
+    def test_mask_hides_the_names_of_a_network(self):
+        for a, b in (("http://box:8000/v1", "http://<host>:8000/v1"), ("http://GPU2.home.lan", "http://<host>"), ("http://rig.tail1234.ts.net:80", "http://<host>:80"), ("nas.home.arpa", "<host>"),
+                     ("http://me:pw@10.1.2.3:80", "http://<user>@<host>:80"), ("http://[fd00::12ab]:8080", "http://[<host>]:8080"), ("2001:db8:0:0:1:0:0:1", "<host>"), ("fe80::1%eth0", "<host>"),
+                     (r"\\nas\models\m.gguf", r"\\<host>\models\m.gguf"), ("//nas/models/m.gguf", "//<host>/models/m.gguf"), ("https://x.example.com/v1?api_key=abc&n=1", "https://x.example.com/v1?api_key=<key>&n=1")):
+            with self.subTest(a=a): self.assertEqual(P.mask(a), b)
+        for s in ("http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080", "0.0.0.0", "00000000:C1:00.0", "0000:01:00.0", "00:1a:2b:3c:4d:5e", "https://huggingface.co/org/m", "https://api.example.com/v1",
+                  "org/m-1.2.3.4b", "b13597", "10.0.26300", "my.home.gguf", "x.local.gguf", "org/file:UD-Q4_K_XL", "12:34:56", "std::vector", "a//b", r"\\wsl.localhost\Ubuntu\models\m.gguf"):
+            with self.subTest(stays=s): self.assertEqual(P.mask(s), s)
+
+    def test_the_endpoints_own_name_goes_as_a_whole_name(self):
+        self.assertEqual(P.mask("http://Rig.example.com:80", "rig.example.com"), "http://<host>:80")          # typed with capitals
+        self.assertEqual(P.mask("connect to gpu failed: gpu-4b", "gpu"), "connect to <host> failed: gpu-4b")   # and a model whose name begins the same way keeps it
+
+    def test_mask_args_takes_the_machines_in_a_command(self):
+        for a, b in (("rpc-server --host nas -p 50052", "rpc-server --host <host> -p 50052"), ("llama-server --rpc box:50052,10.0.0.7:50052 -c 8192", "llama-server --rpc <host>:50052,<host>:50052 -c 8192"),
+                     ("sglang --dist-init-addr node1:20000 --tp 2", "sglang --dist-init-addr <host>:20000 --tp 2"), ("OLLAMA_HOST=box:11434 ollama serve", "OLLAMA_HOST=<host>:11434 ollama serve")):
+            with self.subTest(a=a): self.assertEqual(P.mask_args(a), b)
+        for s in ("llama-server --host 127.0.0.1 --port 8080 -c 8192", "x --host 0.0.0.0", "x --host localhost", "x --host :: --port 80", "x --host --port 80", "x --tensor-split 1,1 --override-kv a=int:5"):
+            with self.subTest(stays=s): self.assertEqual(P.mask_args(s), s)
+
+    def test_the_login_name_goes_wherever_it_is_a_folder(self):
+        rec = {"reproduce": "x --weights /data/alice/m.gguf", "model": "/data/alice/alice-7b.gguf", "server": {"url": "http://127.0.0.1:80", "model": r"D:\Alice\m.gguf"}, "hardware": {"server_argv": "s -m /data/alice/m.gguf -a alice"}}
+        P.mask_receipt(rec, "127.0.0.1", "alice")
+        self.assertEqual((rec["reproduce"], rec["model"], rec["server"]["model"], rec["hardware"]["server_argv"]), ("x --weights /data/<user>/m.gguf", "/data/<user>/alice-7b.gguf", r"D:\<user>\m.gguf", "s -m /data/<user>/m.gguf -a alice"))
+
+    def test_a_servers_own_words_are_masked_too(self):                      # an error text can name a path or a machine; what a model really answered is never touched
+        rec = {"reproduce": "x", "model": "m", "integrity": [{"id": "a", "detail": "did not run: http://box:80 refused /home/alice/m"}, {"id": "b", "detail": "the reply said /home/alice"}],
+               "canary": {"items": [{"refused": True, "answer": "no route to 10.0.0.9"}, {"refused": False, "answer": "10.0.0.9"}]}, "hardware": {"weights": {"error": "no such file: /home/alice/m.gguf"}}}
+        P.mask_receipt(rec, "127.0.0.1"); self.assertEqual([c["detail"] for c in rec["integrity"]], ["did not run: http://<host>:80 refused /home/<user>/m", "the reply said /home/alice"])
+        self.assertEqual([x["answer"] for x in rec["canary"]["items"]], ["no route to <host>", "10.0.0.9"]); self.assertEqual(rec["hardware"]["weights"]["error"], "no such file: /home/<user>/m.gguf")
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_web_runner_gives_the_same_for_every_path(self):
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); i = html.index("const MASKS = ["); js = html[i:html.index("const FORM = ", i)]
+        paths = [p % n for p in self.PLACES for n in self.NAMES] + list(self.NOBODY) + ["http://10.1.2.3:80/v1", "http://box.lan:80", "http://BOX.lan:80", "xbox.lan box.lan2 a-box.lan", "http://127.0.0.1:8080", "http://me:pw@box/v1?token=abc", "http://[fd00::1]:80", "//nas/m.gguf",
+                 "00000000:C1:00.0", "00:1a:2b:3c:4d:5e", "x.local.gguf", "rig.ts.net", "https://huggingface.co/org/m"]
+        out = subprocess.run(["node", "-e", js + ";console.log(JSON.stringify(%s.map(p => mask(p, 'box.lan'))))" % json.dumps(paths)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(out.stdout), [P.mask(p, "box.lan") for p in paths])
+
     def test_masked_receipt_hides_the_user_name_in_the_model_id(self):      # llama.cpp reports the weights' full path as the model id
-        path = "/home/alice/models/m.gguf"
-        rec = {"reproduce": "python plimsoll.py run --url http://10.0.0.5:8080", "model": path, "server": {"url": "http://10.0.0.5:8080", "model": path, "model_path": path, "engine": "llama.cpp"},
-               "hardware": {"server_argv": "llama-server -m " + path, "weights_path": path, "weights_path_in_container": None}}
+        path = "C:/Users/Alice Smith/models/m.gguf"
+        rec = {"reproduce": f'python plimsoll.py run --url http://10.0.0.5:8080 --weights "{path}"', "model": path, "fidelity": {"reference": path, "n": 5}, "server": {"url": "http://10.0.0.5:8080", "model": path, "model_path": path, "engine": "llama.cpp"},
+               "hardware": {"server_argv": f'llama-server -m "{path}"', "weights_path": path, "weights_path_in_container": None}}
         P.mask_receipt(rec, "10.0.0.5")
-        self.assertNotIn("alice", json.dumps(rec)); self.assertNotIn("10.0.0.5", json.dumps(rec))
+        self.assertNotIn("Alice", json.dumps(rec)); self.assertNotIn("Smith", json.dumps(rec)); self.assertNotIn("10.0.0.5", json.dumps(rec))
+        P.mask_receipt(dict(rec, fidelity=None), "10.0.0.5")
         self.assertEqual(os.path.basename(rec["model"]), "m.gguf"); self.assertEqual(rec["server"]["engine"], "llama.cpp")
         self.assertIn("receipt.model = mask(receipt.model, host)", open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read())
 
-    def test_web_runner_masks_with_the_same_two_patterns(self):              # no browser here: the runner's patterns are pinned to the CLI's, character for character
-        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
-        for pat in (P._IP.pattern, P._HOME.pattern): self.assertIn("String.raw`" + pat + "`", html)
-        self.assertIn('join("<host>")', html); self.assertIn('start + "<user>"', html); self.assertIn("receipt.masked = !keep", html)
+    def test_web_runner_masks_with_the_same_table(self):                     # no browser here: the runner's patterns are pinned to the program's, character for character
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); at = html.index("const MASKS = [")
+        for pat, flags, to in P.MASKS: at = html.index('[String.raw`%s`, "%s", "%s"]' % (pat, flags, to.replace("\\", "$")), at)              # all of them, in the same order
+        self.assertEqual(html.count("[String.raw`"), len(P.MASKS)); self.assertIn("receipt.masked = !keep", html); self.assertIn('RELEASE = "%s"' % P.RELEASE, html)
+
+    # ---- settings as words, which every shell passes on as they are
+    def test_settings_in_words(self):
+        for given, want in ((["temperature=1.0", "top_p=0.95", "top_k=20"], P.STANDARD_SAMPLING), (['{"temperature": 1.0, "top_p": 0.95, "top_k": 20}'], P.STANDARD_SAMPLING), (["{temperature:1.0,top_p:0.95,top_k:20}"], P.STANDARD_SAMPLING),
+                            (["temperature:1.0", "top_p:0.95", "top_k:20"], P.STANDARD_SAMPLING), (["chat_template_kwargs.enable_thinking=false", "reasoning_effort=high"], {"chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "high"}),
+                            (["{chat_template_kwargs:{enable_thinking:False}}"], {"chat_template_kwargs": {"enable_thinking": False}}), (["'{\"top_k\": 20}'"], {"top_k": 20}), (None, {}), ([], {}), (["a.b=1", "a.c=x-high"], {"a": {"b": 1, "c": "x-high"}})):
+            with self.subTest(given=given): self.assertEqual(P.parse_extra(given), want)
+        for given in (["temperature"], ["temperature=1.0.0"], ["temperature=1", "temperature=2"], ["max_tokens=5"], ["{temperature 1.0}"], ["temperature=1 .0"], ["[1,2]"], ["temperature="]):
+            with self.subTest(refused=given), self.assertRaises(SystemExit): P.parse_extra(given)
+
+    def test_settings_survive_being_written_down(self):
+        for d in (P.STANDARD_SAMPLING, {"chat_template_kwargs": {"enable_thinking": False, "a": {"b": None}}, "reasoning_effort": "xhigh", "min_p": 1e-05, "seed_like": -3}): self.assertEqual(P.parse_extra(P.extra_words(d)), d)
+        for d in ({"stop_word": "a b"}, {"x": "1.0"}, {"x": "true"}, {"x": []}, {"x": {}}, {"a.b": 1}): self.assertIsNone(P.extra_words(d))      # these do not fit into a word; the command then holds JSON in quotes
+
+    def test_the_repeat_command_survives_every_shell(self):
+        echo = os.path.join(tempfile.mkdtemp(), "echo.py"); open(echo, "w").write("import sys, json; print(json.dumps(sys.argv[1:]))"); py = sys.executable.replace(os.sep, "/")
+        shells = [["bash", "-c"]] if shutil.which("bash") and os.name != "nt" else []
+        if os.name == "nt": shells = [None] + (                                # None: the Command Prompt
+            [["powershell", "-NoProfile", "-Command"]] if shutil.which("powershell") else [])
+        for argv, extra in ((["run", "--url", "http://127.0.0.1:80", "--hardware", "RTX 5070, stock"], P.STANDARD_SAMPLING), (["run", "--weights", "/data/my models/m.gguf", "--extra", "temperature=1", "top_k=20", "--reps", "2"], {"temperature": 1, "top_k": 20}),
+                            (["run", "--extra=top_k=20", "--out", "a b.json"], {"top_k": 20, "chat_template_kwargs": {"enable_thinking": False}})):
+            for sh in shells:
+                with self.subTest(argv=argv, shell=sh):
+                    line = P.command(argv, extra).replace("python plimsoll.py", ("& " if sh and sh[0] == "powershell" else "") + '"%s" "%s"' % (py, echo.replace(os.sep, "/")), 1)
+                    out = subprocess.run(line if sh is None else sh + [line], shell=sh is None, capture_output=True, text=True, timeout=60); got = json.loads(out.stdout); i = got.index("--extra"); rest = [x for x in argv if not x.startswith("--extra")]
+                    self.assertEqual(P.parse_extra(got[i + 1:]), extra); self.assertEqual(got[:i], [x for x in rest if x not in ("temperature=1", "top_k=20")])
 
     def test_load_quant(self):
         self.assertEqual(P.load_quant("x --quantization fp8 y")[1], 1); self.assertEqual(P.load_quant("x --dtype bfloat16")[1], 2)

@@ -1,6 +1,7 @@
 # Plimsoll v0.2 — a decode/prefill speed standard for LLM serving
 
-Status: DRAFT, v0.2 of 2026-12-22 (v0.1: 2026-12-10), open for testing. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
+Status: DRAFT, v0.2 of 2026-12-22 (v0.1: 2026-12-10), open for testing. On 2026-12-30 this text was brought closer to what
+the program does; no rule of measuring changed. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
 (draft-gaikwad-llm-benchmarking-terminology); this spec covers what those leave open for single-box serving.
 
 **Design rule: the tool enforces the standard.** A run that breaks a rule is not reported with a caveat; its
@@ -30,7 +31,9 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
 
 - **Context filler**: deterministic word salad from a fixed 32-word vocabulary, seeded per cell and rep. Content does
   not move non-speculative prefill or decode; it is chosen so no prefix cache can serve it.
-- **Every request opens with a unique nonce line.** The server's cached-token count (`timings.cache_n` or
+- **Every timed request opens with a unique nonce line.** (The canary's questions have none: a second line would make
+  "repeat exactly" unclear, and they are drawn fresh anyway. Nor have the warmup and the counting check of §5d, which
+  sends an answer back as it came.) The server's cached-token count (`timings.cache_n` or
   `usage.prompt_tokens_details.cached_tokens`) is read back on every rep; a cold-prefill rep with more than 64
   cached tokens is **void**, with one exception.
 - **The exception: a chat format's own opening.** Some models put the same block of text in front of every request,
@@ -54,7 +57,7 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
   reports the measured depth, not the target.
 - **Decode prompts are drawn per run.** Each is generated from a public pool (4 content classes — `prose`, `code`,
   `json`, `multilingual` — × 64 topics × 16 aspects × 8 languages, plus a 4-digit number and two vocabulary words
-  the reply must use: 9.1 billion distinct prompts per class, 73 billion for `multilingual`) by a 64-bit seed taken from the OS at run start. The
+  the reply must use: 9.1 billion distinct prompts per class, 73 billion for `multilingual`) by a seed from the system's own random numbers at run start (64 bits in the program, 32 in the browser). The
   seed and each row's prompt id (`pid`) are in the receipt, so every prompt can be rebuilt, but none can be known
   before the run. Speculative decoding speed depends on the text being generated; a decode number without its
   class is incomplete.
@@ -86,17 +89,13 @@ the receipt lists "the echo check has been made" as weakened.
 
 | Cell | Grid |
 |---|---|
-| TTFT, short prompt | ~128 tokens |
+| TTFT, short prompt | a short question: about 60 tokens with most chat formats |
 | Cold prefill | depths 1K, 4K, 16K, 32K, 64K, 128K (cut at the server's context limit) |
 | Decode, prose | depths 0, 16K, 32K, 64K (cut at the limit); 512 generated tokens |
 | Decode, other classes | code, json, multilingual at depth 0 |
-| Cached prefill | 2,048 new tokens on a warm 16K prefix |
+| Cached prefill | 2,048 new tokens on a warm 16K prefix. Where the server does not report that it reused at least 90 % of the prefix, the reading stays in the receipt and the agent turn (§7) is left out |
 
-**Full tier** (CLI only) adds:
-- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64 (stops early when aggregate falls or TTFT p50 exceeds 30 s);
-  distinct `prose` prompts on a 1K context, 256 tokens each. Reports aggregate, per-user, TTFT p50/p99, and
-  how many streams actually overlapped (a stream that never overlapped the others = the client or a queue
-  serialised it; the cell is flagged).
+**The program (CLI) adds, in either tier:**
 - **Hardware state read from the machine** (only when the server runs on the machine the bench runs on: a loopback
   address, or one of the machine's own addresses): GPU name, driver, max and observed clocks, power cap, PCIe link,
   temperature, whether the GPU drives a display; the serving process's argv; a weights fingerprint (size + sha256 of
@@ -104,9 +103,18 @@ the receipt lists "the echo check has been made" as weakened.
   memory on, not every GPU in the box (`--gpus` overrides); the receipt says which rule picked them
   (`gpus_selected_by`). A server in a container is found through the container runtime, and its weights path is
   followed through the container's own mount table.
-- **Energy**: GPU power sampled during each decode cell → **tokens per joule**.
+- **Energy**: GPU power sampled during each decode cell → **tokens per joule**. A card reports its power as the average of
+  about a second, so the figure comes out wrong for short answers, mostly too favorable: the card shows it only where an
+  answer took 2.25 s or longer.
 - **Soak** (optional, `--soak SECONDS`): continuous decode; reports first-30 s vs last-30 s rate with clocks and
   temperature (burst vs sustained).
+
+**Full tier** (CLI only) adds:
+- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64 (stops early when the aggregate falls by more than 3 %, when TTFT p50
+  exceeds 30 s, or when only one stream ran at a time); distinct `prose` prompts on a 1K context, 256 tokens each. Reports
+  aggregate, per-user, TTFT p50/p99, and how many streams actually overlapped (a stream that never overlapped the others =
+  the client or a queue put it in line; the cell is flagged).
+- **The echo strings once more, all at once** (§5).
 
 ## 4. Statistics
 
@@ -115,6 +123,7 @@ the receipt lists "the echo check has been made" as weakened.
 - **Reps run rep-major in shuffled cell order** (rep 1 of every cell, then rep 2 ...), so slow drift (thermals,
   background load) spreads over all cells instead of landing on one.
 - A cell whose IQR exceeds 10 % of its median is re-run once; if it still does, it is reported and flagged `noisy`.
+  The first pass stays in the receipt, marked as such (`first_pass`), and counts for nothing.
 - A decode rep that generates fewer than 75 % of the requested tokens is `short` and is not used.
 
 ## 5. Correctness (mandatory)
@@ -125,7 +134,7 @@ A speed number from a body producing wrong tokens is not a speed number.
    kernel that corrupts tokens fails these first), 4 arithmetic, 4 one-word facts. **One `wrong` echo** (§2) can be a
    slip of the model, so it is followed by 8 fresh strings, and a second wrong one fails the canary; **two `wrong` echoes**
    fail it at once. Sums and facts are the model's knowledge, and small models get some wrong on a healthy
-   server: fewer than 4 of the 8 right fails the canary.
+   server: fewer than 4 of the 8 right fails the canary. So do more than two questions the server refuses.
 2. **Degeneration check on every decode output**: `zlib` compression ratio of the generated text (content +
    reasoning). Ratio < 0.15 on ≥ 400 characters = a loop or garbage → rep flagged `degenerate`.
 3. Full tier: the 8 echo items are also sent **all at once**, after the concurrency curve (some engines corrupt only
@@ -141,7 +150,8 @@ rep in the re-run → the receipt is `VOID`.
 
 Any OpenAI-compatible engine can be measured, including custom ones. Before any measurement, `plimsoll.py doctor`
 probes the endpoint and grades every rule this engine lets Plimsoll enforce. The grades go into the receipt
-(`conformance`); every rule graded *weakened* is listed on the card as "not verifiable: ...".
+(`conformance`); every rule graded *weakened* is listed on the card under "Not confirmed in this run". The web runner asks
+no questions beforehand: it lists the same rules as weakened when the run has shown that they could not be enforced.
 
 | Probe | ok | weakened (run goes ahead, disclosed) | blocked (no receipt) |
 |---|---|---|---|
@@ -157,7 +167,7 @@ probes the endpoint and grades every rule this engine lets Plimsoll enforce. The
 
 The pool is public; the draw is not. The rules that keep a tuned or cheating engine from producing a valid receipt:
 
-- **Per-run draw** (§2): outputs cannot be precomputed, memorised or cached ahead of the run, and a drafter tuned to
+- **Per-run draw** (§2): outputs cannot be precomputed, memorized or cached ahead of the run, and a drafter tuned to
   the pool gains only what a good general drafter gains on varied text.
 - **Replay**: every decode prompt is different, so two identical long outputs can only come from replayed or cached
   generation. Any two decode outputs with the same sha256 → `VOID`.
@@ -173,29 +183,31 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
   matched on the exact name the driver reports (a substring match would put a 4070 Ti SUPER on the 4070 Ti's figure), or
   `--bandwidth-gbs`. NVIDIA: the figure on nvidia.com, by the `nvidia-smi` name. AMD: the "Memory Bandwidth" or "Peak
   Memory Bandwidth" field of the card's page on amd.com (never "Effective Memory Bandwidth", which is a cache figure),
-  by the name in libdrm's `amdgpu.ids` on Linux or the adapter name on Windows. A card with no published figure
-  (4060 Ti, 3080 12 GB, mobile Radeons) leaves the ceiling unchecked. Each decode cell is graded: **ok** (≤ 1× the ceiling); **speculative** (above it, with a
+  by the name in libdrm's `amdgpu.ids` on Linux or the adapter name on Windows. The program knows 31 NVIDIA names and
+  42 AMD names; any other card leaves the ceiling unchecked (for some no figure is published: 4060 Ti, 3080 12 GB, mobile
+  Radeons) unless `--bandwidth-gbs` gives it. Each decode cell is graded: **ok** (≤ 1× the ceiling); **speculative** (above it, with a
   drafter in the server argv, bursts in the stream, or `--speculative` declared); **above-roofline** (up to 1.25×
   with nothing to explain it: inside the margin allowed for the spec table, flagged on the card); **VOID** (above
   1.25× with nothing to explain it, or above 16× whatever is declared: no drafter on varied text accepts 16 tokens
   per weight read). The card draws the
   ceiling on the decode chart. Where the weights cannot be read (remote endpoint, browser) the roofline is listed
-  as *not verifiable*.
-- **Speculation is allowed and disclosed**, never hidden: tokens per streamed event is on every decode cell and the
-  card shows it beside each content class.
+  as *weakened*.
+- **Speculation is allowed and disclosed**, never hidden: tokens per streamed event is in every decode cell, and the
+  card shows it beside each content class where it is above 1.05.
 - **Correctness**: the canary and the degeneration check catch an engine whose draft tokens are accepted without
   real verification once its output goes wrong.
 
-## 5d. A server that misreports (draft, 2026-12-14: in the runners, not yet in a published generation)
+## 5d. A server that misreports (in force since 2026-12-21)
 
 §5c keeps a server from replaying or caching. These checks are for one that reports numbers that are not so. Each
-request carries the first line and token limit of a measured request, so a server cannot behave for the check alone.
+request carries the first line and token limit of a measured one, so a server cannot behave for the check alone. The
+exception is the counting check, which has to send an answer back as it came.
 
 | Check | How | If it fails |
 |---|---|---|
-| Output held back, then released fast | three answers at the full length and three at a quarter of it: the rate must not differ by more than 1.25×, and the long answer's first token must not come later by more than 20 % of its decode time | `VOID` |
+| Output held back, then released fast | three answers at the full length and three at a quarter of it: the long answers must not come more than 1.25× faster than the short ones, nor may their first token come later by more than 20 % of their decode time | `VOID` |
 | Fewer tokens generated than reported | a row reporting more tokens than were asked for; and three answers sent back as prompts, where the server's own count must be within 1.15× of what it reported generating | `VOID` |
-| Prompt tokens over-counted | tokens per filler word must match the model's reference within 3 % where one is published (`fidelity/refs/`), and otherwise lie between 0.5 and 2.5; the figure at the end of the run must be within 5 % of calibration | `VOID` |
+| Prompt tokens over-counted | with a reference for this model (`--fidelity-ref`; none is published yet), tokens per filler word must match it within 3 %; without one they must lie between 0.5 and 2.5; the figure at the end of the run must be within 5 % of calibration | `VOID` |
 | A wait inside the timed prompt | the client's prefill rate against the server's own at every depth from 4K up (§2) | *weakened* under 80 % |
 | Context dropped | two markers planted in the middle of a prompt at the deepest prefill depth with room to answer must both come back | *weakened* ("deep context is read"): a small model can fail this honestly |
 | A front end on the port (CLI, loopback) | the process listening on the port holds no GPU memory while another does | *weakened* ("the port is the serving process") |
@@ -203,18 +215,22 @@ request carries the first line and token limit of a measured request, so a serve
 One whole answer per decode cell is kept in the receipt (`out_text`), so anyone can read what was generated.
 
 What these do not stop, and nothing in a client can: a second, smaller model answering the timed requests while the
-named one answers the checks (the bandwidth ceiling catches it on the CLI unless speculation is declared; the
-tokenizer check catches it when the two models count tokens differently); a server with no model at all on a remote
+named one answers the checks (the bandwidth ceiling catches it on the CLI unless speculation is declared; with a
+reference, the tokenizer check catches it when the two models count tokens differently); a server with no model at all on a remote
 or browser run, where there are no weights to read; the fidelity probe answered from its published reference; and a
 receipt written or edited by hand and hashed again (§8b). The answer to all four is a second party repeating the run.
 
 ## 6. Conditions that void a receipt
 
-Canary fail (§5) · a degenerate rep (after its one re-run) · a cold-prefill rep served from cache beyond the chat format's own opening (§2) · identical outputs for
-different prompts · a decode cell above 16× the bandwidth roofline · the web runner's measuring worker stalled in more than 10% of
-requests (or in every rep of a cell) · the request settings changed mid-run. A
-*blocked* doctor result produces no receipt at all. VOID receipts are kept and published as VOID;
-they are evidence.
+- **The answers**: the canary fails (§5), alone or with several users at once; a cell whose output degenerates again in its
+  one re-run; degenerate output at any level of the concurrency curve; identical outputs for different prompts (§5c).
+- **The prompt**: a cold rep that was served from cache beyond the chat format's own opening (§2).
+- **The speed**: a decode cell above 1.25× the bandwidth roofline with nothing to explain it, or above 16× whatever explains
+  it (§5c).
+- **The counts**: more generated tokens reported than were asked for, and every check of §5d marked `VOID` in its table.
+- **The clock** (web runner): the measuring worker stalled in more than 10 % of the requests, or in every rep of a cell.
+
+A *blocked* doctor result produces no receipt at all. A void run still writes one, with its reasons: it is evidence too.
 
 ## 7. Derived task times (marked "derived" everywhere they appear)
 
@@ -228,50 +244,67 @@ Computed from the measured cells by log-depth interpolation; never extrapolated 
 
 ## 8. Disclosure (the receipt)
 
-The receipt is a JSON file, hashed (`receipt_sha` = sha256 of the canonical JSON without that field). It carries:
-spec version, the client that made it (`cli` with a hash of the `plimsoll.py` file used, or `web`), tier, start/end
+The receipt is a JSON file, hashed: `receipt_sha` is the SHA-256 of its canonical JSON without the fields `receipt_sha` and
+`label` (keys sorted, no spaces, UTF-8, whole numbers without a decimal point). It carries:
+spec version and release, the client that made it (`cli` with a hash of the `plimsoll.py` file used, or `web`), tier, start/end
 time, endpoint class (`loopback`, `own-address`, or `remote` with measured RTT), engine and build as reported by the
 server, model id, every request field the client sent (sampling, thinking/effort settings), the
-workload sha, every rep row, the cell readings, the canary, the derived tasks, the hardware block (read or
+workload sha, every rep row, the first pass of a cell that was run again, the cell readings, the canary, the derived tasks, the hardware block (read or
 self-declared, and marked which), and a **reproduce command**.
+
+**What is left out.** A receipt is made to be posted, so the fields that hold addresses, paths, commands and a server's error
+texts are masked before the hash is taken: names and addresses of a private network become `<host>`, the name of a home
+folder `<user>`, a key or password `<key>`. Only what can be recognized is masked. A name that nothing marks as one stays:
+read the start command in a receipt before you post it. `--no-mask` keeps everything but the keys.
 
 **Request settings.** Only sampling and thinking settings may be added to the bench's requests. The keys the bench
 sets itself (`model`, `messages`, `prompt`, `max_tokens`, `max_completion_tokens`, `n_predict`, `stream`,
 `stream_options`, `n`, `seed`, `stop`, `best_of`, `echo`) are refused before a run starts: merged in, they would cut
-decode short, stop per-token timing or replace the run's own seeds. The web runner offers presets ("Standard" =
-temperature 1.0, top_p 0.95, top_k 20, the recommended one; "Server defaults" = send nothing) and records the
+decode short, stop per-token timing or replace the run's own seeds. On the command line settings are words, which every
+shell passes on as they are: `--extra temperature=1.0 top_p=0.95 top_k=20`, with a dot for a setting inside another
+(`chat_template_kwargs.enable_thinking=false`); JSON works too. The web runner offers presets ("Standard" =
+temperature 1.0, top_p 0.95, top_k 20, the recommended one; "The server's own" = send nothing) and records the
 preset (`request_preset`) and the thinking choice (`thinking`) beside `request_extra`.
 
 **Visuals.** The web runner usually shares the GPU it measures. Its animation is drawn on software canvases at
-10 frames a second, with no CSS animation; the receipt records `visuals: on|off`. (A 30 fps GPU-drawn version cost
-12% decode at depth 0 in an interleaved A/B on an RTX 5070 that drives the display; the software version measured
-1.000x, 95% interval 0.94-1.06, over 20 pairs on the same machine.)
+10 frames a second, with no CSS animation; the receipt records `visuals: on|off`. (Decode at depth
+0, drawing on against off, in turns on an RTX 5070 that drives the display, mean of the pairs: a 30 fps GPU-drawn version
+0.95×, 95 % interval 0.83 to 1.07 over 8 pairs; the software drawing of versions 0.1 and 0.2 1.00×, 0.93 to 1.07 over 20
+pairs. Neither shows a cost. The drawing of 0.2.1 keeps to the same rules and repaints about as many pixels as before; what
+it costs has not been measured.)
 
 **Timing in the web runner.** The request, the stream and the clock run in a dedicated worker, not on the page's
 main thread, which browsers slow when a tab is hidden. The worker runs a 50 ms heartbeat; a request during which it
 fell more than 100 ms behind is flagged `stalled` and excluded like any flagged rep. The tab may be hidden or the
-window minimised: the receipt records `timing.page_hidden_s` and the page's own timer lag as facts, not void reasons.
+window minimized: the receipt records `timing.page_hidden_s` and the page's own timer lag as facts, not void reasons.
 (Checked 2026-12-11 on an RTX 5070 that drives the display, llama.cpp, quick tier, interleaved, 3 rounds per arm:
-Chrome 159 and Firefox 162, tab in front vs another tab in front vs window minimised. Hidden pages' own timers fell
+Chrome 159 and Firefox 162, tab in front vs another tab in front vs window minimized. Hidden pages' own timers fell
 up to 59.8 s behind in Chrome and 0.8 s in Firefox; the worker's never more than 16 ms. Hidden/front, median over
 decode and prefill cells: Chrome 1.06 and 1.05, Firefox 1.05 and 1.05; decode alone within noise. The visible
-window, not the animation, slows short prompts on a GPU that also drives the screen: prefill at 1K read about 25%
-lower in front, animation on or off (on/off 0.98 over 3 pairs). Safari is untested.)
+window, not the animation, slows short prompts on a GPU that also drives the screen: prefill at 1K read about a quarter
+lower in front, animation on or off (on/off 0.98 over 3 pairs). In Safari 26.3 the copy from the download
+completes whole runs against a stand-in server; speeds have not been compared there.)
 
 **The label** (one line, for posts):
 `Plimsoll 0.2 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
 
+`@` stands for the tokens in front of the answer, or for the length of the text that was read; `canary` for the questions
+answered right; `#` for the start of the checksum. The format of the weights is added where the model's name does not say
+it, and the highest speed against the bandwidth ceiling where it is above 1×, with the reason, or "unexplained". The
+checksum cannot cover a line that ends in the checksum: `verify` writes the label again from the receipt and compares.
+
 ## 8b. What a receipt shows, and what it does not
 
 A receipt is self-reported. `plimsoll.py verify`, and the verify page on the site, check that the file matches the hash
-written into it and that every reading follows from its own raw rows; where the bandwidth ceiling was checked, it is
-graded again. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
+written into it, that every reading (the median of each cell) follows from its own raw rows, and that the label is the one
+the receipt gives; where the bandwidth ceiling was checked, it is graded again. The spread, the energy, the task times and
+the figures for several users are covered by the hash alone. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
 
 It does not show that the run took place on the hardware named. The hash is not a signature, the seed is drawn on the
 machine that runs the bench, and someone who controls that machine can write a file that is consistent with itself, or
 edit one and hash it again. The
-answer to that is reproduction: every receipt carries the command that repeats it, and until someone has run that command
-a number is a claim with its working shown.
+answer to that is reproduction: every receipt says how to repeat it, one made by the program with the command itself, and
+until someone has done that a number is a claim with its working shown.
 
 The rules of §5c are aimed at the engine, not at the person running the bench. They keep a server from answering from a
 store, replaying output or passing the memory ceiling unexplained while an honest client measures it.

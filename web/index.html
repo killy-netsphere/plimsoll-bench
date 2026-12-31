@@ -3,166 +3,141 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plimsoll Bench — runner: measure your own endpoint in the browser</title>
-<meta name="description" content="Run the Plimsoll quick tier from your browser against your own OpenAI-compatible endpoint: decode at depth, cold and cached prefill, a correctness canary, and a receipt and card at the end. Nothing leaves your tab but the requests to your server.">
+<title>Test your own server | Plimsoll Bench</title>
+<meta name="description" content="Run the Plimsoll speed test from your browser against your own OpenAI-compatible server: how fast it writes and reads as the text grows, whether the answers are right, and a receipt and a card at the end. Nothing leaves your tab but the requests to your server.">
 <link rel="canonical" href="https://plimsollbench.com/run/">
-<meta property="og:title" content="Plimsoll Bench runner">
-<meta property="og:description" content="Measure your own endpoint from the browser. A few minutes, a receipt and a card at the end.">
 <meta property="og:type" content="website">
+<meta property="og:title" content="Test your own server | Plimsoll Bench">
+<meta property="og:description" content="Run the speed test from your browser against your own server. A few minutes, and a receipt and a card at the end.">
 <meta property="og:url" content="https://plimsollbench.com/run/">
-<meta property="og:image" content="https://plimsollbench.com/og.png">
+<meta property="og:image" content="https://plimsollbench.com/run/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://plimsollbench.com/og.png">
-<meta name="theme-color" content="#0B0A08">
+<meta name="twitter:site" content="@net_termina">
+<meta name="twitter:image" content="https://plimsollbench.com/run/share.jpg">
+<meta name="theme-color" content="#060504">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <style>
-  :root{--ground:#0B0A08;--panel:#141210;--ink:#F5F1E6;--ink-2:#A9A190;--ink-3:#8B8271;--rule:#2F281C;--rule-2:#4A412F;--edge:#6A5E45;--amber:#E0AE3E;--alarm:#D2553A;--neon:#3FE0C8}
-  *{box-sizing:border-box}
-  /* the same header, tokens and type as the site (site/style.css). The faces are served from this page's own host, so the page
-     still asks nothing of any host but its own and the endpoint under test. Opened from the download, where the font files
-     are not present, the stacks fall back to the system's mono and sans. */
-  @font-face{font-family:"IBM Plex Sans";src:url(../fonts/plex-sans.woff2) format("woff2");font-weight:100 700;font-display:swap}
-  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
-  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-500.woff2) format("woff2");font-weight:500;font-display:swap}
-  @font-face{font-family:"IBM Plex Mono";src:url(../fonts/plex-mono-600.woff2) format("woff2");font-weight:600;font-display:swap}
-  @font-face{font-family:"IBM Plex Serif";src:url(../fonts/plex-serif-400.woff2) format("woff2");font-weight:400;font-display:swap}
-  :root{--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
-  body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-  .top{position:sticky;top:0;z-index:10;background:rgba(11,10,8,.88);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
-  .top .wrap{max-width:1480px;margin:0 auto;padding-inline:20px;display:flex;align-items:center;justify-content:space-between;gap:16px;height:60px}
-  .brand{font-family:var(--mono);font-weight:600;letter-spacing:.08em;color:var(--ink);text-transform:uppercase;font-size:14px;display:flex;align-items:center;gap:10px;text-decoration:none}
-  .brand i{width:24px;height:24px;flex:none;display:inline-block;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' fill='none' stroke='%23E0AE3E' stroke-width='2'/%3E%3Cpath d='M1 12h22' stroke='%23E0AE3E' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat}
-  .brand .v{color:var(--ink-3);font-weight:500;letter-spacing:.12em;font-size:12px}
-  .top nav{display:flex;gap:22px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
-  .top nav a{color:var(--ink-2);text-decoration:none;padding:6px 0;border-bottom:1px solid transparent}.top nav a:hover{color:var(--ink)}.top nav a[aria-current]{color:var(--amber);border-bottom-color:var(--amber)}
-  main{max-width:1120px;margin:0 auto;padding:22px 20px 80px}
-  h1{margin:0;font:600 24px/1.15 var(--mono);letter-spacing:-.01em}
-  .lede{color:var(--ink-2);margin:10px 0 6px;max-width:760px}
-  /* wide screens: settings in a rail that stays put, the run beside it */
-  @media (min-width:1360px){
-    main{max-width:1480px}
-    .app{display:grid;grid-template-columns:380px minmax(0,1fr);gap:32px;align-items:start}
-    .rail{position:sticky;top:82px;max-height:calc(100vh - 100px);overflow-y:auto;padding-right:6px;scrollbar-width:thin}
-    .rail .grid,.rail .opts{grid-template-columns:1fr}
-    .rail .anim{margin-left:0;flex-basis:100%}
-    .work .btns{margin-top:0}
+  /* the same head, inks and type as the site. The faces are served from this page's own host, so the page still asks nothing of any host
+     but its own and the server under test. Opened from the download, where the font files are not present, the system's faces step in. */
+  @font-face{font-family:"Source Serif 4";src:url(../fonts/SourceSerif4Subhead-Regular.ttf.woff2) format("woff2");font-weight:400;font-display:swap;size-adjust:91.5%}
+  @font-face{font-family:"Source Sans 3";src:url(../fonts/SourceSans3-Regular.ttf.woff2) format("woff2");font-weight:400;font-display:swap;size-adjust:104%}
+  @font-face{font-family:Barlow;src:url(../fonts/Barlow-SemiBold-latin.woff2) format("woff2");font-weight:600;font-display:swap}
+  :root{--bg:#060504;--ink:#F7F0DF;--dim:#B3A88F;--low:#8F846F;--gold:#F0B94A;--hot:#FF6A48;--line:rgba(179,168,143,.18);--edge:rgba(179,168,143,.4);--box:#0b0806;--serif:"Source Serif 4","Sitka Banner",Georgia,serif;--num:Barlow,Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;--sans:"Source Sans 3","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+  *{box-sizing:border-box;font-variant-numeric:lining-nums}
+  html{background:var(--bg);color-scheme:dark;-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:400 19px/1.55 var(--sans);overflow-x:hidden}
+  a{color:inherit;text-decoration:none}p{margin:0}canvas{display:block}h1,h2,h3{font-family:var(--serif);font-weight:400;margin:0;line-height:1.08;letter-spacing:-.02em;text-wrap:balance}[hidden]{display:none!important}
+  .top{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:26px 56px}.wm{font-size:15px;letter-spacing:.24em;color:var(--dim)}.wm a+span{letter-spacing:.02em;font-size:13px;color:var(--gold);border:1px solid rgba(240,185,74,.45);border-radius:20px;padding:2px 10px 3px;margin-left:12px}
+  .top nav{display:flex;gap:34px;font-size:17px;color:var(--dim)}.top nav .on,.top nav a:hover,.wm a:hover{color:var(--ink)}.top nav .in{display:none}button.menu{display:none;font:inherit;font-size:17px;color:var(--dim);background:none;border:0;padding:12px 0 12px 20px;margin:-12px 0;cursor:pointer}
+  .tabs{position:absolute;z-index:2;left:0;right:0;top:86px;display:flex;justify-content:center}.tabs span{display:flex;border:1px solid var(--line);border-radius:40px;padding:4px}.tabs a{border-radius:30px;padding:8px 24px 9px;font-size:17px;line-height:1.2;color:var(--dim)}.tabs a:hover{color:var(--ink)}.tabs a[aria-current]{background:#1d150c;color:var(--gold);box-shadow:inset 0 0 0 1px rgba(240,185,74,.5)}
+  :focus-visible{outline:2px solid var(--gold);outline-offset:3px}.tabs a:focus-visible,.top a:focus-visible,button.menu:focus-visible{border-radius:30px}
+  main{max-width:1240px;margin:0 auto;padding:170px 56px 0}
+  .hero{text-align:center}h1{font-size:80px;line-height:1.06}.line{color:var(--dim);font-size:20px;line-height:1.5;max-width:860px;margin:18px auto 0;text-wrap:balance}
+  /* the two things it has to know, and the settings behind a fold */
+  .ask{display:grid;grid-template-columns:1fr 1fr;gap:16px;max-width:940px;margin:30px auto 0;text-align:left}
+  #shut{max-width:760px;margin:22px auto 0;color:var(--gold);font-size:18px;line-height:1.5;text-wrap:balance}#shut a{color:var(--ink);border-bottom:1px solid var(--gold)}
+  .f{display:block;border:1px solid var(--edge);border-radius:16px;background:var(--box);padding:13px 20px 12px;cursor:text}.f:focus-within{border-color:var(--gold)}.f>span{display:block;color:var(--dim);font-size:16px;line-height:1.3}
+  .f input{width:100%;background:none;border:0;outline:0;padding:5px 0 3px;color:var(--ink);font:400 21px/1.3 var(--sans)}.f input::placeholder{color:var(--low)}
+  .fold{max-width:940px;margin:16px auto 0;text-align:left}.fold summary{cursor:pointer;list-style:none;color:var(--dim);font-size:17px;text-align:center;border-radius:20px}.fold summary::-webkit-details-marker{display:none}.fold summary:before{content:"+";color:var(--gold);font-size:20px;line-height:1;margin-right:10px}.fold[open] summary:before{content:"\2212"}
+  .set{border:1px solid var(--line);border-radius:20px;background:var(--box);margin-top:18px;padding:28px 30px 30px;display:grid;gap:26px}.set h3{font-size:24px;letter-spacing:-.01em}.set p,.set .tick{color:var(--dim);font-size:16.5px;line-height:1.5}.set h3+p{margin-top:6px}
+  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}.opt{position:relative;display:block;border:1px solid var(--line);border-radius:14px;padding:14px 16px 15px 44px;cursor:pointer}.opt:has(input:checked){border-color:var(--gold);background:#15100a}.opt input{position:absolute;left:16px;top:20px;margin:0;accent-color:var(--gold)}.opt b{font-weight:400;font-size:18.5px}.opt small{display:block;color:var(--dim);font-size:15.5px;line-height:1.42;margin-top:3px}
+  .set select,.set textarea{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:12px;font:400 17px/1.4 var(--sans);padding:10px 14px;margin-top:12px;max-width:100%}.set select{appearance:none;-webkit-appearance:none;padding-right:40px;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23F0B94A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center;cursor:pointer}.set select option{background:#15110b;color:var(--ink)}.set textarea{display:block;width:100%;font:400 16px/1.5 var(--mono);font-variant-ligatures:none;resize:vertical}
+  #extraMsg{color:var(--hot);font-size:16px;line-height:1.45;margin-top:8px}#extraMsg:empty{display:none}#setsay.bad{color:var(--hot)}.sent{margin-top:12px}code{font:400 .86em/1.5 var(--mono);font-variant-ligatures:none;color:var(--ink);overflow-wrap:anywhere}code span{white-space:nowrap}.tick{display:block;padding-left:30px;position:relative;cursor:pointer}.tick input{position:absolute;left:0;top:4px;width:17px;height:17px;margin:0;accent-color:var(--gold)}.tick+.tick{margin-top:12px}
+  /* the instrument: a sun to press, a ring while it runs, the two curves beside it */
+  #stage{display:grid;grid-template-columns:minmax(0,1fr) 410px minmax(0,1fr);column-gap:64px;align-items:center;margin-top:8px;scroll-margin-top:16px}#stage .sm,#stage .key{display:none}.run #stage .sm,.done #stage .sm,.run #stage .key,.done #stage .key{display:block}
+  .dial{position:relative;width:410px;grid-column:2;grid-row:1}#dial{width:410px;height:410px}.num{position:absolute;left:0;right:0;top:0;height:410px;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;text-align:center}#bigNum{font:600 88px/1 var(--num);font-variant-numeric:lining-nums tabular-nums}#bigNum.long{font-size:62px}#bigUnit{color:var(--dim);font-size:16.5px;line-height:1.25;max-width:150px;margin-top:6px}
+  #go{position:absolute;left:50%;top:50%;width:226px;height:226px;transform:translate(-50%,-50%);border:0;border-radius:50%;cursor:pointer;color:#1a1105;background:radial-gradient(circle at 50% 44%,#FFF3D6 0,#FBD98C 34%,#F0B94A 68%,#D79B35 100%);box-shadow:0 0 70px 6px rgba(240,185,74,.34);font:600 50px/1 var(--num)}#go small{display:block;font:400 17px/1.2 var(--sans);margin-top:7px}#go:hover{background:radial-gradient(circle at 50% 44%,#FFFAEB 0,#FFE3A3 34%,#F8C75E 68%,#E0A640 100%)}#go:focus-visible{outline:3px solid var(--ink);outline-offset:5px}
+  #go:disabled{background:#2E2315;box-shadow:none;color:var(--low);cursor:default}.run #go{display:none}.done .acts{display:flex;justify-content:center;gap:10px;margin:14px 0 14px}.acts>*{white-space:nowrap}.run .num,.done .num{display:flex}.done #go{position:static;transform:none;display:block;width:auto;height:auto;margin:0;border-radius:40px;background:none;border:1px solid var(--edge);box-shadow:none;color:var(--ink);font:400 18px/1.2 var(--sans);padding:12px 26px 13px}.done #go:hover{border-color:var(--gold)}.done #go small{display:none}
+  .sm{text-align:left;grid-row:1}.sm h3{font-size:30px}.sm p{color:var(--dim);font-size:16px;line-height:1.35;margin-top:3px}.sm canvas{width:100%;height:220px;margin-top:10px}
+  .say{grid-column:1/-1;text-align:center;margin-top:6px}#phase{font:400 34px/1.25 var(--serif);letter-spacing:-.01em;text-wrap:balance}.bar{height:2px;background:var(--line);max-width:420px;margin:18px auto 0;display:none}.run .bar{display:block}.bar i{display:block;height:2px;background:var(--gold);width:0}
+  #status{color:var(--low);font-size:16px;margin-top:12px;min-height:1.55em}#status.bad{color:var(--hot);font-size:19px;line-height:1.5;max-width:760px;margin:14px auto 0;text-wrap:pretty}#est{color:var(--dim);font-size:17.5px;max-width:640px;margin:4px auto 0;text-wrap:balance}.done #est,.run #est.gone{display:none}
+  #ticker{height:78px;max-width:760px;margin:14px auto 0;overflow:hidden;display:none;align-items:flex-end;color:var(--low);font-size:16.5px;line-height:26px;text-align:left;overflow-wrap:anywhere}.run #ticker{display:flex}
+  .counts{display:none;grid-template-columns:auto auto;justify-content:center;gap:12px 70px;margin-top:20px;color:var(--dim);font-size:16px}.run .counts,.done .counts{display:grid}.counts>div{display:flex;align-items:center;gap:16px}#lights,#cellgrid{display:flex;align-items:center}#lights{gap:5px}#lights i{width:9px;height:9px;border-radius:50%;background:#2b241a}#lights i.ok{background:var(--ink)}#lights i.bad{background:var(--hot)}#lights i.now{background:var(--gold)}
+  #cellgrid{gap:2px}#cellgrid i{width:3px;height:16px;border-radius:2px;background:#2b241a}#cellgrid i.gap{margin-left:4px}#cellgrid i.done{background:var(--gold)}#cellgrid i.flag{background:var(--hot)}#cellgrid i.now{background:var(--ink)}
+  .key{grid-column:1/-1;text-align:center;color:var(--low);font-size:16px;line-height:1.5;max-width:640px;margin:22px auto 0;text-wrap:balance}
+  .off #ticker,.off #stage .sm,.off #stage .key{display:none}
+  /* what it leaves behind */
+  #out{padding-top:96px;text-align:center;scroll-margin-top:-40px}#out h2{font-size:64px}#out h2.bad{color:var(--hot)}#why{color:var(--dim);font-size:20px;line-height:1.5;max-width:760px;margin:18px auto 0;text-wrap:balance}
+  .btn{display:inline-block;font:400 18px/1.2 var(--sans);color:var(--ink);background:none;border:1px solid var(--edge);border-radius:40px;padding:13px 26px 14px;cursor:pointer}.btn:hover{border-color:var(--gold)}.btn.pri{background:var(--gold);border-color:var(--gold);color:#171006}.btn.pri:hover{background:#ffcd66}.bts{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:30px}
+  #labelrow{display:flex;gap:18px;align-items:flex-start;max-width:940px;margin:34px auto 0;border:1px solid var(--line);border-radius:16px;background:var(--box);padding:18px 22px;text-align:left}#label{flex:1;font:400 16px/1.6 var(--mono);font-variant-ligatures:none;overflow-wrap:anywhere}#cpl{flex:none;font:400 17px/1.5 var(--sans);color:var(--gold);background:none;border:0;padding:0;cursor:pointer}
+  .res{display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);gap:56px;margin-top:52px;text-align:left;align-items:start}#cardwrap{position:relative;aspect-ratio:4/5;overflow:hidden;border:1px solid var(--line);border-radius:20px}#card{width:1080px;height:1350px;transform-origin:0 0}
+  table{border-collapse:collapse;width:100%;font-size:16.5px;line-height:1.35}th{font-weight:400;color:var(--low);font-size:15px;text-align:right;padding:0 0 10px 12px}td{border-top:1px solid var(--line);padding:10px 0 10px 12px;text-align:right;vertical-align:top;color:var(--dim)}td:first-child,th:first-child{text-align:left;padding-left:0;color:var(--ink)}th:first-child{color:var(--low)}td b{font:600 20px/1.2 var(--num);color:var(--ink)}td:nth-child(2),td:nth-child(3){white-space:nowrap}td small{display:block;font-size:13.5px;color:var(--low)}td .flag{display:block;color:var(--hot);font-size:14px}
+  #logfold{margin-top:40px}#log{margin-top:14px;height:260px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--box);padding:14px 16px;font:400 13.5px/1.55 var(--mono);font-variant-ligatures:none;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}#log:empty:before{content:"What the test does appears here, line by line.";color:var(--low)}
+  /* before you start, and where to go next */
+  .tips{padding-top:110px}.tips h2{font-size:56px;text-align:center}.tips>div{display:grid;grid-template-columns:1fr 1fr;gap:40px 64px;margin:46px auto 0;max-width:1040px}.tips>div>div{border-top:1px solid var(--line);padding-top:22px}.tips b{display:block;font:400 27px/1.2 var(--serif);letter-spacing:-.01em}.tips p{color:var(--dim);font-size:18px;margin-top:9px;text-wrap:pretty}.tips p a{color:var(--ink);border-bottom:1px solid rgba(240,185,74,.55)}
+  .more{max-width:1040px;margin:96px auto 0;padding-bottom:70px}.more a{display:flex;justify-content:space-between;align-items:baseline;gap:20px;border-top:1px solid var(--line);padding:22px 0;font:400 28px/1.2 var(--serif)}.more a:hover{color:var(--gold)}.more span{font:400 18px var(--sans);color:var(--dim);text-align:right}
+  .ft{max-width:1152px;margin:0 auto;padding:0 56px 60px;display:flex;flex-wrap:wrap;gap:8px 30px;justify-content:space-between;color:var(--low);font-size:15px}.ft a{border-bottom:1px solid var(--line)}
+  @media (max-width:1180px){
+    .top{padding:20px 22px}.wm{font-size:13px}button.menu{display:block}.top nav{display:none;position:absolute;top:58px;right:16px;min-width:190px;flex-direction:column;gap:0;background:#15110b;border:1px solid var(--line);border-radius:14px;padding:8px 0;box-shadow:0 20px 60px #000}.top nav a{padding:11px 22px;font-size:18px}.top nav a.in{display:block;padding:9px 22px 9px 42px;font-size:16.5px}.top.shown nav{display:flex}
+    .tabs{top:64px}.tabs a{padding:7px 14px 8px;font-size:15.5px}main{max-width:580px;padding:138px 22px 0}h1{font-size:50px}.line{font-size:17.5px;margin-top:16px}
+    .ask{grid-template-columns:minmax(0,1fr);gap:11px;margin-top:28px}.f{padding:11px 17px 9px}.f>span{font-size:15px}.f input{font-size:18px}.fold{margin-top:16px}.fold summary{font-size:16px}.set{padding:22px 18px 24px;gap:22px}.set p,.set .tick{font-size:15.5px}.opts{grid-template-columns:minmax(0,1fr)}
+    #stage{grid-template-columns:1fr 1fr;column-gap:24px;margin-top:22px}.dial{grid-column:1/-1;grid-row:auto;width:min(330px,100%);margin:0 auto}#dial{width:100%;height:auto;aspect-ratio:1}.num{height:auto;aspect-ratio:1}#go{width:178px;height:178px;font-size:42px}#go small{font-size:15px}#bigNum{font-size:68px}#bigNum.long{font-size:48px}#bigUnit{font-size:14.5px;max-width:120px}.done #go{font-size:17px}
+    .say{order:1;margin-top:8px}#phase{font-size:27px}#status{font-size:15px}#status.bad{font-size:17px}#est{font-size:16px}#ticker{font-size:15px;line-height:23px;height:69px}.counts{grid-template-columns:minmax(0,1fr);gap:16px;font-size:15px}.counts>div{flex-direction:column;gap:7px}#cellgrid i{width:2.4px;height:14px}
+    .sm{order:2;grid-row:auto;grid-column:1/-1;margin-top:34px}.sm h3{font-size:25px}.sm p{font-size:14.5px}.sm canvas{height:168px}.key{order:0;font-size:14.5px;margin-top:12px}
+    #out{padding-top:60px;scroll-margin-top:0}#out h2{font-size:42px}#why{font-size:17px;margin-top:12px}.btn{font-size:16.5px;padding:12px 21px 13px}.bts{gap:10px;margin-top:22px}#labelrow{padding:14px 16px;gap:12px;margin-top:24px;flex-direction:column}#label{font-size:14px}.res{grid-template-columns:minmax(0,1fr);gap:36px;margin-top:32px}table{font-size:15px}td b{font-size:18px}td:nth-child(3){white-space:normal}th,td{padding-left:7px}td b{display:block}
+    .tips{padding-top:74px}.tips h2{font-size:38px}.tips>div{grid-template-columns:minmax(0,1fr);gap:26px;margin-top:28px}.tips>div>div{padding-top:18px}.tips b{font-size:23px}.tips p{font-size:16.5px}.more{margin-top:60px;padding-bottom:44px}.more a{font-size:23px;flex-direction:column;gap:5px;padding:19px 0}.more span{font-size:15.5px;text-align:left}.ft{max-width:580px;padding:0 22px 44px;font-size:14px}
   }
-  @media (max-width:720px){.top nav{gap:13px;font-size:11px}.top nav a.nav-opt,.top nav a.nav-ext,.brand .v{display:none}.brand{font-size:13px;gap:8px;white-space:nowrap}.brand i{width:20px;height:20px}}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;margin-top:18px}
-  label{display:block;color:var(--ink-3);font-size:13px;letter-spacing:.04em}
-  input,textarea{width:100%;margin-top:4px;background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);padding:8px 10px;font:14px/1.4 ui-monospace,Consolas,monospace}
-  .full{grid-column:1/-1}
-  .btns{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
-  button{background:var(--amber);color:#1a1408;border:0;padding:10px 18px;font:700 14px/1 system-ui;letter-spacing:.04em;cursor:pointer}
-  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--rule-2)}
-  button:disabled{opacity:.35;cursor:default}
-  #status{margin-top:18px;font:600 14px/1.4 ui-monospace,Consolas,monospace;color:var(--neon)}
-  #status.bad{color:var(--alarm)}
-  .bar{height:3px;background:var(--rule);margin-top:6px}.bar i{display:block;height:3px;background:var(--neon);width:0;transition:width .3s}
-  #labelrow{display:none;gap:10px;align-items:stretch;margin-top:14px}#labelrow #label{flex:1;margin-top:0}#labelrow button{white-space:nowrap}
-  #label{margin-top:14px;padding:12px 14px;border:1px solid var(--rule-2);background:var(--panel);font:14px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;display:none}
-  .two{display:grid;grid-template-columns:540px 1fr;gap:22px;margin-top:20px;align-items:start}
-  #cardwrap{width:540px;height:675px;overflow:hidden;border:1px solid var(--rule-2);background:var(--panel)}
-  #cardwrap>div{transform:scale(.5);transform-origin:0 0}
-  #cardwrap{position:relative}
-  #cardwrap:has(#card:empty)::after{content:"Your card is drawn here when the run finishes";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:120px 60px 0;
-    color:var(--ink-3);font:500 12px/1.6 var(--mono);letter-spacing:.12em;text-transform:uppercase;
-    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' fill='none' stroke='%234A412F' stroke-width='1.4'/%3E%3Cpath d='M1 12h22' stroke='%234A412F' stroke-width='1.4'/%3E%3C/svg%3E") center 42%/96px no-repeat}
-  #log:empty::before{content:"The log of the run appears here.";color:var(--ink-3)}
-  table{border-collapse:collapse;width:100%;font:13px/1.4 ui-monospace,Consolas,monospace}
-  td,th{border-bottom:1px solid var(--rule);padding:4px 6px;text-align:right}th{color:var(--ink-3);font-weight:400}td:first-child,th:first-child{text-align:left}
-  .flag{color:var(--alarm)}
-  #log{margin-top:14px;height:180px;overflow:auto;background:#070605;border:1px solid var(--rule);padding:8px;font:12px/1.45 ui-monospace,Consolas,monospace;color:var(--ink-2);white-space:pre-wrap}
-  .note{color:var(--ink-3);font-size:13px;margin-top:8px}
-  .settings .lbl{display:block;color:var(--ink-3);font-size:13px;letter-spacing:.04em}.settings .lbl i{color:var(--amber);font-style:normal}
-  .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
-  .opt{border:1px solid var(--rule-2);background:var(--panel);padding:9px 11px;cursor:pointer;color:var(--ink)}
-  .opt:has(input:checked){border-color:var(--amber);box-shadow:inset 3px 0 0 var(--amber)}
-  .opt input{width:auto;accent-color:var(--amber);margin:0 7px 0 0;vertical-align:-1px}.opt b{font-size:14px}.opt small,.think small{display:block;color:var(--ink-3);font-size:12px;margin-top:3px}
-  .think{margin-top:10px;color:var(--ink-2);font-size:13px}.think select{background:var(--panel);color:var(--ink);border:1px solid var(--rule-2);padding:5px 8px;margin-left:6px;font:13px system-ui}
-  #extra{margin-top:8px}#extraMsg{font:13px/1.4 ui-monospace,Consolas,monospace;color:var(--alarm);margin-top:4px;min-height:0}
-  .sent{margin-top:6px;color:var(--ink-3);font-size:12.5px}.sent code{color:var(--neon);word-break:break-all}
-  .anim{display:flex;align-items:center;gap:6px;color:var(--ink-2);font-size:13px;margin-left:auto}.anim input{width:auto;margin:0;accent-color:var(--amber)}
-  #stage{margin-top:16px;border:1px solid var(--rule-2);background:linear-gradient(180deg,#100e0b,#0B0A08);padding:14px}
-  #stage.off{display:none}
-  .st-grid{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:14px}
-  .st-box{min-width:0}.st-h{color:var(--ink-3);font:600 11.5px/1.2 system-ui;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .st-h span{color:var(--ink)}
-  .st-box canvas{display:block;width:100%;height:230px}
-  .st-mid{text-align:center}.st-mid .st-h{color:var(--amber)}
-  #bigNum{font:500 60px/1 var(--mono);letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:6px}
-  #bigUnit{color:var(--ink-3);font:12px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;margin-top:4px}
-  #scope{height:84px!important;margin-top:10px}
-  #ticker{height:58px;overflow:hidden;margin-top:8px;text-align:left;font:12px/1.4 ui-monospace,Consolas,monospace;color:#6f6758;white-space:pre-wrap;word-break:break-word;
-    -webkit-mask-image:linear-gradient(180deg,transparent,#000 60%);mask-image:linear-gradient(180deg,transparent,#000 60%)}
-  .st-row{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}.st-k{color:var(--ink-3);font:600 11px/1 system-ui;letter-spacing:.14em;text-transform:uppercase}
-  #lights{display:flex;gap:5px}#lights i{width:11px;height:11px;border-radius:50%;border:1px solid var(--rule-2);display:block}
-  #lights i.ok{background:#35C08C;border-color:#35C08C}#lights i.bad{background:var(--alarm);border-color:var(--alarm)}#lights i.now{border-color:var(--amber)}
-  #cellgrid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(5,7px);gap:2px}#cellgrid i{width:7px;height:7px;background:var(--rule);display:block}
-  #cellgrid i.done{background:var(--neon);opacity:.75}#cellgrid i.flag{background:var(--alarm)}#cellgrid i.now{background:var(--amber)}
-  @keyframes pl-pulse{50%{opacity:.35}}
-  @media (max-width:760px){.grid,.two,.opts,.st-grid{grid-template-columns:1fr}.two>*{min-width:0}#cardwrap{width:100%;max-width:540px}table{display:block;overflow-x:auto}}
 </style>
 </head>
-<body>
-<header class="top"><div class="wrap">
-  <a class="brand" href="../" aria-label="Plimsoll Bench home"><i aria-hidden="true"></i>Plimsoll Bench <span class="v" id="ver">v0.2 · quick tier</span></a>
-  <nav aria-label="Site"><a class="nav-opt" href="../">About</a><a href="../baseline/">Baseline</a><a href="./" aria-current="page">Runner</a><a href="../verify/">Verify</a><a class="nav-opt" href="../spec/">Spec</a><a class="nav-ext" href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></nav>
-</div></header>
+<body class="tabbed">
+<header class="top over"><div class="wm"><a href="https://plimsollbench.com/">PLIMSOLL</a><span>preview</span></div><nav aria-label="Site"><a href="https://plimsollbench.com/">Models</a><a href="https://plimsollbench.com/findings/">Findings</a><a class="on" href="https://plimsollbench.com/baseline/">Speed test</a><a class="in" href="https://plimsollbench.com/baseline/">Baseline</a><a class="in on" href="./" aria-current="page">Runner</a><a class="in" href="https://plimsollbench.com/verify/">Verify</a><a class="in" href="https://plimsollbench.com/spec/">Spec</a><a href="https://plimsollbench.com/about/">About</a></nav><button class="menu" type="button" aria-expanded="false">Menu</button></header>
+<nav class="tabs" aria-label="Speed test"><span><a href="https://plimsollbench.com/baseline/">Baseline</a><a href="./" aria-current="page">Runner</a><a href="https://plimsollbench.com/verify/">Verify</a><a href="https://plimsollbench.com/spec/">Spec</a></span></nav>
 <main>
-<div class="app">
-<aside class="rail">
-<h1>Run the quick tier</h1>
-<p class="lede">Point it at your own OpenAI-compatible endpoint. It measures decode and prefill by real tokens in context, checks the
-model still answers correctly, and gives you a receipt and a card. Everything runs in this tab; nothing is sent anywhere but your endpoint.</p>
-
-<div class="grid">
-  <label>Endpoint<input id="url" value="http://127.0.0.1:8080"></label>
-  <label>Model id (blank = the server's first)<input id="model"></label>
-  <div class="full settings"><span class="lbl">Request settings <i>— if unsure, leave these as they are</i></span>
+<section class="hero"><h1>Test your own server</h1><p class="line">This page times your server while the text in front of the answer grows, and checks that the answers are right. Nothing leaves the tab but the requests to your server.</p>
+<div class="ask">
+  <label class="f"><span>The address of your server</span><input id="url" value="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="url"></label>
+  <label class="f"><span>Your graphics card, in your own words</span><input id="hw" placeholder="RTX 5070, stock, drives the display" autocomplete="off"></label>
+</div>
+<p id="shut" hidden>Safari does not let this page reach a server without https, not even one on your own computer. Open the page in Chrome, Edge or Firefox, or use <a href="https://plimsollbench.com/about/#browser">the copy in the download</a>, which works in Safari too.</p>
+<details class="fold" id="setfold"><summary>Settings: <span id="setsay">the standard ones</span></summary><div class="set">
+  <label class="f"><span>Model</span><input id="model" placeholder="the first one your server offers" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
+  <div><h3>Sampling</h3><p>If you are unsure, leave it as it is.</p>
     <div class="opts">
-      <label class="opt"><input type="radio" name="preset" value="standard" checked><b>Standard</b><small>temperature 1.0 · top_p 0.95 · top_k 20. Recommended: your numbers compare with everyone else's.</small></label>
-      <label class="opt"><input type="radio" name="preset" value="server"><b>Server defaults</b><small>Send no sampling settings; the engine uses its own.</small></label>
-      <label class="opt"><input type="radio" name="preset" value="custom"><b>Custom</b><small>Advanced: write your own JSON.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="standard" checked><b>Standard</b><small>Temperature&nbsp;1, top_p&nbsp;0.95, top_k&nbsp;20. Then your numbers compare with everyone else's.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="server"><b>The server's own</b><small>Sends no sampling settings.</small></label>
+      <label class="opt"><input type="radio" name="preset" value="custom"><b>Your own</b><small>Written as JSON.</small></label>
     </div>
-    <label class="think">Thinking <select id="think"><option value="as-served" selected>as served (recommended)</option><option value="off">off</option><option value="on">on</option></select>
-      <small>off/on sends <code>chat_template_kwargs.enable_thinking</code>; some models ignore it. Thinking tokens are timed either way.</small></label>
-    <textarea id="extra" rows="3" spellcheck="false" hidden></textarea>
-    <div id="extraMsg"></div>
-    <div class="sent">Sent with every request: <code id="sentPreview"></code></div>
-  </div>
-  <label class="full">Your hardware (a browser cannot read it — GPU, clocks, power cap; the CLI reads it for you)<input id="hw" placeholder="e.g. RTX 5070 12 GB, stock, drives the display"></label>
-  <label class="full" id="fidrow" hidden>Fidelity check (optional, prototype): does this server pick the same next token as the original weights of<select id="fidref"><option value="">no check</option></select></label>
-  <label class="full"><input type="checkbox" id="keep" style="width:auto;margin:0 7px 0 0;vertical-align:-2px;accent-color:var(--amber)">Keep network addresses and user names in the receipt (left unticked, they become &lt;host&gt; and &lt;user&gt;; 127.0.0.1 and localhost stay)</label>
-</div>
-<div class="note">You can switch tabs or minimise the window while it runs: the timing runs in a background worker that checks itself for stalls. Keep the tab open. If this GPU also drives your screen, switching away gives slightly cleaner short-prompt numbers. For concurrency, energy and hardware read from the machine, use the CLI (<code>plimsoll.py run --tier full</code>).</div>
-</aside>
-<section class="work">
-<div class="btns"><button id="go">Run the quick tier</button><button class="ghost" id="dlr" disabled title="Ready when a run finishes">Download receipt</button><button class="ghost" id="dlc" disabled title="Ready when a run finishes">Download card PNG</button>
-  <label class="anim"><input type="checkbox" id="anim" checked> Animate the run</label></div>
-<div class="note" id="est">A run took 5 to 8 minutes on an RTX 5070 with a 4B model; slower decode takes longer. A live estimate appears once the first round is done.</div>
-<div id="status">idle</div><div class="bar"><i id="prog"></i></div>
-<section id="stage">
-  <div class="st-grid">
-    <div class="st-box"><div class="st-h">Context <span id="depthTxt">0</span> tokens</div><canvas id="hull"></canvas></div>
-    <div class="st-box st-mid"><div class="st-h" id="phase">ready</div><div id="bigNum">—</div><div id="bigUnit">tokens / s</div><canvas id="scope"></canvas><div id="ticker"></div></div>
-    <div class="st-box"><div class="st-h">Your curve, as it is measured</div><canvas id="curve"></canvas></div>
-  </div>
-  <div class="st-row"><span class="st-k">Canary</span><div id="lights"></div><span class="st-k" style="margin-left:auto">Cells</span><div id="cellgrid"></div></div>
+    <textarea id="extra" rows="3" spellcheck="false" aria-label="Your own settings as JSON" hidden></textarea><div id="extraMsg"></div></div>
+  <div><h3>Thinking</h3><p>Some models ignore this switch. Thinking counts as writing either way.</p><select id="think" aria-label="Thinking"><option value="as-served" selected>As the server sets it</option><option value="off">Off</option><option value="on">On</option></select>
+    <p class="sent">Sent with every request: <code id="sentPreview"></code></p></div>
+  <label id="fidrow" hidden><h3>Same next word as the original?</h3><p>Optional, a prototype. Compares this server with the original weights of a model.</p><select id="fidref"><option value="">No check</option></select></label>
+  <div><label class="tick"><input type="checkbox" id="anim" checked>Draw the run while it runs</label><label class="tick"><input type="checkbox" id="keep">Keep the names and addresses of your network and of your home folder in the receipt. Unticked, they become &lt;host&gt; and &lt;user&gt;</label></div>
+</div></details></section>
+
+<section id="stage" aria-label="The run">
+  <div class="dial"><canvas id="dial" aria-hidden="true"></canvas><div class="num"><span id="bigNum">–</span><span id="bigUnit"></span></div><div class="acts"><a class="btn pri" id="see" href="#out" hidden>See the result</a><button id="go" type="button"><span id="gow">Run</span><small>the quick test</small></button></div></div>
+  <div class="sm" style="--c:1"><h3>Writing</h3><p>tokens a second, by tokens in front</p><canvas id="cw" aria-hidden="true"></canvas></div>
+  <div class="sm" style="--c:3"><h3>Reading</h3><p>tokens a second, by length of the text</p><canvas id="cr" aria-hidden="true"></canvas></div>
+  <div class="say"><p id="phase" role="status">Ready when you are</p><div class="bar"><i id="prog"></i></div><p id="status"></p>
+    <p id="est">16 questions, then each speed five times. With version 0.1 it took 5 to 8 minutes on an RTX 5070 with a small model. A slower card takes longer.</p>
+    <p id="ticker" aria-hidden="true"></p>
+    <div class="counts"><div>Questions<span id="lights"></span></div><div>Measurements<span id="cellgrid"></span></div></div></div>
+  <p class="key" id="key"></p>
 </section>
-<div id="labelrow"><div id="label"></div><button class="ghost" id="cpl">Copy label</button></div>
-<div class="two">
-  <div id="cardwrap"><div id="card"></div></div>
-  <div><table id="cells"><thead><tr><th>cell</th><th>depth</th><th>median</th><th>IQR</th><th>n</th><th></th></tr></thead><tbody></tbody></table><div id="log"></div></div>
-</div>
-</section>
-</div>
+
+<section id="out" hidden><h2 id="verdict">Your receipt is ready</h2><p id="why"></p>
+  <div class="bts"><button class="btn pri" id="dlr" type="button" disabled>Download the receipt</button><button class="btn" id="dlc" type="button" disabled>Download the card</button></div>
+  <div id="labelrow"><div id="label"></div><button id="cpl" type="button">Copy</button></div>
+  <div class="res"><div id="cardwrap"><div id="card"></div></div><table id="cells"><thead><tr><th>Measured</th><th>Median</th><th>Middle half</th><th>Count</th></tr></thead><tbody></tbody></table></div></section>
+<details class="fold" id="logfold" hidden><summary>The log</summary><div id="log"></div></details>
+
+<section class="tips"><h2>Before you press Run</h2><div>
+  <div><b>Start your server</b><p>For example <code>llama-server <span>-m model.gguf</span> <span>-c 81920</span> <span>--port 8080</span></code>. Some others need <a href="https://plimsollbench.com/about/#browser">a setting first</a>.</p></div>
+  <div><b>Say yes to the browser</b><p>It may ask whether this page can reach apps on this device or your network. That is how it reaches your server.</p></div>
+  <div><b>Leave the tab open</b><p>You can switch to another tab or shrink the window. The clock runs in the background and notices when something held it up.</p></div>
+  <div><b>One card for screen and model?</b><p>Then put another tab in front. With this page in view our RTX 5070 read 1K tokens about a quarter slower.</p></div>
+</div></section>
+<nav class="more" aria-label="More"><a href="https://plimsollbench.com/about/#cli">The program<span>several users at once, power, and it reads your hardware</span></a><a href="https://plimsollbench.com/baseline/">How fast is your card?<span>our numbers for eight cards</span></a><a href="https://plimsollbench.com/verify/">Check a receipt<span>yours or anyone's</span></a><a href="https://plimsollbench.com/spec/">Every rule<span>version 0.2, a draft</span></a></nav>
 </main>
+<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.1</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
 <script src="../card/card.js"></script>
 <script>
 "use strict";
-const SPEC = "0.2", $ = id => document.getElementById(id);
+const SPEC = "0.2", RELEASE = "0.2.1", $ = id => document.getElementById(id);
 // [tokens the card really read, null or "cached"] for one cold-prompt request: the CLI's cold_read, same rule (SPEC 2)
+// Safari counts http://127.0.0.1 and http://localhost as mixed content on an https page and never sends the request (bugs.webkit.org 171934, open since 2017; seen in Safari 26.3 on 30 December 2026)
+const SHUT = location.protocol === "https:" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Android/.test(navigator.userAgent);
 const FREE_REUSE = 64;
 const coldRead = (sent, reused, opening) => { const c = reused || 0; return [sent == null ? null : Math.max(0, sent - c), c <= Math.max(FREE_REUSE, opening) ? null : "cached"]; };
 // pass | altered | declined | unfinished | wrong for one "repeat exactly" item: the CLI's echo_verdict, same rule (SPEC 5)
@@ -177,7 +152,21 @@ const echoVerdict = (target, ans, finish, looping) => {
   return w.length >= 4 && w.filter(x => PLAIN.has(x)).length >= Math.max(2, 0.25 * w.length) ? "declined" : "wrong"; };
 let W = null, receipt = null, running = false, voidReasons = [];
 const log = s => { const e = $("log"); e.textContent += s + "\n"; e.scrollTop = e.scrollHeight; };
-const status = (s, bad) => { $("status").textContent = s; $("status").className = bad ? "bad" : ""; $("phase").textContent = s; };
+const num = v => v == null ? "–" : v >= 100 ? Math.round(v).toLocaleString("en-US") : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+// what the page is doing, in plain words. The receipt and the log keep the ids
+const KIND = { prose: "", code: " code", json: " JSON", multilingual: " in other languages" };
+function cellWords(id) { let m;
+  if (id === "ttft_short") return "The first word of a short answer";
+  if ((m = /^prefill_(\d+)k$/.exec(id))) return `Reading ${m[1]}K new tokens`;
+  if ((m = /^cached_(\d+)k_on_(\d+)k$/.exec(id))) return `Reading ${m[1]}K new after ${m[2]}K it knows`;
+  if ((m = /^decode_([a-z]+)_(\d+)k?$/.exec(id))) return `Writing${KIND[m[1]] || ""}` + (m[2] === "0" ? KIND[m[1]] ? "" : " with nothing in front" : ` with ${m[2]}K tokens in front`);
+  return id; }
+const STEP = [[/^reading the server/, "Asking the server what it runs"], [/^warmup/, "Warming up"], [/^calibrating/, "Learning how it counts tokens"], [/^canary (\d+)\/(\d+) \(/, "One answer was wrong. New question $1 of $2"], [/^canary (\d+)\/(\d+)/, "Question $1 of $2"],
+  [/^fidelity probe (\d+)\/(\d+)/, "Comparing its words with the original, $1 of $2"], [/^integrity/, "Checking the server's own numbers"], [/^done/, "Your receipt is ready"]];
+const small = s => { const m = /^\w+ · rep (\d+)\/(\d+)(.*)$/.exec(s); return m ? `Round ${m[1]} of ${m[2]}${m[3]}` : s; };   // the line under it: which of the five, and the time left
+const inWords = s => { const m = /^(\w+) · rep /.exec(s); if (m) return cellWords(m[1]); for (const [r, w] of STEP) { const q = r.exec(s); if (q) return w.replace(/\$(\d)/g, (_, i) => q[i]); } return s; };
+const status = (s, bad) => { $("status").textContent = small(s); $("status").className = bad ? "bad" : ""; $("phase").textContent = !bad ? inWords(s) : /^VOID/.test(s) ? "This run is void" : "That did not work"; if (/left$/.test(s)) $("est").className = "gone"; };
+const look = s => { for (const c of ["run", "done"]) document.body.classList.toggle(c, c === s); $("gow").textContent = s === "done" ? "Run again" : "Run"; $("see").hidden = s !== "done"; $("logfold").hidden = s === "idle" && !$("log").textContent; };   // idle, run or done
 
 // ---- shared definitions with plimsoll.py (python's med averages the two middles; quant is linear interpolation)
 const med = v => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
@@ -219,119 +208,105 @@ function refreshSettings() {
   const p = presetOf(); $("extra").hidden = p !== "custom";
   if (p === "custom" && !$("extra").value.trim()) $("extra").value = JSON.stringify(STANDARD);
   const s = settings(); $("extraMsg").textContent = s.err || "";
-  $("sentPreview").textContent = s.err ? "— fix the JSON above —" : Object.keys(s.extra).length ? JSON.stringify(s.extra) : "nothing extra (the server's own defaults)";
+  $("setsay").textContent = (s.err ? "your own, but the JSON is not right yet" : { standard: "the standard ones", server: "the server's own", custom: "your own" }[p]) + (s.think === "as-served" ? "" : `, thinking ${s.think}`); $("setsay").className = s.err ? "bad" : "";
+  $("sentPreview").textContent = s.err ? "nothing until the JSON above is right" : Object.keys(s.extra).length ? JSON.stringify(s.extra) : "nothing extra (the server's own defaults)";
   if (!running) $("go").disabled = !!s.err;
 }
-// ---- masking: the same rule as mask() in plimsoll.py (the same two patterns, character for character), applied to the same
-// fields at the same point, before the hash. The endpoint's own host name and any IPv4 address except 127.0.0.1 and 0.0.0.0
-// become <host>; /home/NAME, /Users/NAME, C:\Users\NAME keep their start and get <user>. The box under the hardware field keeps them.
-const MASK_IP = new RegExp(String.raw`(?<![\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)`, "g");
-const MASK_HOME = new RegExp(String.raw`(/home/|/Users/|[A-Za-z]:[\\/]+Users[\\/]+)[^/\\\s\"']+`, "g");
+// ---- masking: the same rule as mask() in plimsoll.py (its table MASKS, character for character), applied to the same fields at the same point, before the
+// hash: the network's addresses and names become <host>, the name of a home folder <user>, a password or key in an address <key>. The last box in the settings
+// keeps them. A name that nothing marks as one stays, so whoever posts a receipt looks it over first. A browser never sees a command line, so the program's rules
+// for those have no copy here. No look-behind in any pattern on this page: Safari before 16.4 would not run it at all.
+const MASKS = [
+  [String.raw`([\\/]home[\\/]+|[\\/][Uu][Ss][Ee][Rr][Ss][\\/]+|[\\/]media[\\/]+(?=[^\\/\"]+[\\/]+[^\\/\"]+[\\/]))[^\\/\"]+`, "", "$1<user>"],   // a home folder: the name goes up to the next separator, spaces and all
+  [String.raw`(^|[ \t\"'=])([\\/]{2})(?!(?:wsl(?:\.localhost|\$)|[?.])[\\/])[^\\/ \t\"']+(?=[\\/])`, "", "$1$2<host>"],   // the server of a share: \\nas\models
+  [String.raw`(:\/\/)[^\/ \t\"']+@`, "", "$1<user>@"],   // http://name:password@
+  [String.raw`([?&][A-Za-z0-9_.-]*(?:key|token|secret|signature|sig|password|passwd|pwd|auth)=)[^& \t\"'#]+`, "i", "$1<key>"],   // ?api_key=
+  [String.raw`(^|[^\w.])(?!127\.0\.0\.1(?!\d)|0\.0\.0\.0(?!\d))(?:\d{1,3}\.){3}\d{1,3}(?![\w.]*\w)`, "", "$1<host>"],   // an IPv4 address, but 127.0.0.1 and 0.0.0.0 say nothing
+  [String.raw`(^|[^A-Za-z0-9_:.])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4})*)?|(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4})(?:%[A-Za-z0-9]+)?(?![A-Za-z0-9_:.])`, "", "$1<host>"],   // IPv6, shortened with :: or all eight groups
+  [String.raw`(^|\/\/|[^A-Za-z0-9_.\/\\-])(?:[A-Za-z0-9_-]+\.)+(?:localdomain|local|lan|home\.arpa|home|internal|intranet|corp|private|lab|ts\.net)(?![A-Za-z0-9_-]|\.[A-Za-z0-9])`, "i", "$1<host>"],   // box.lan, gpu2.home.lan: names that only exist inside a network
+  [String.raw`(:\/\/(?:<user>@)?)(?!localhost(?![A-Za-z0-9_.-]))[A-Za-z0-9_-]+(?![A-Za-z0-9_.-])`, "i", "$1<host>"],   // http://box: a name without a dot
+].map(([re, fl, to]) => [new RegExp(re, "g" + fl), to]);
+const HERE = ["", "127.0.0.1", "localhost", "::1", "0.0.0.0"];
 function mask(o, host) {
   if (Array.isArray(o)) return o.map(v => mask(v, host));
   if (o && typeof o === "object") { const r = {}; for (const k of Object.keys(o)) r[k] = mask(o[k], host); return r; }
   if (typeof o !== "string") return o;
-  if (host && !["127.0.0.1", "localhost", "::1"].includes(host)) o = o.split(host).join("<host>");
-  return o.replace(MASK_IP, "<host>").replace(MASK_HOME, (m, start) => start + "<user>");
+  o = o.replace(...MASKS[0]);
+  if (!HERE.includes((host || "").toLowerCase())) o = o.replace(new RegExp("(^|[^A-Za-z0-9_.-])" + host.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&") + "(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])", "gi"), "$1<host>");   // the endpoint's own name, as a whole one
+  for (const [re, to] of MASKS.slice(1)) o = o.replace(re, to);
+  return o;
 }
+const hostOf = url => ((/^[a-z][a-z0-9+.-]*:\/\/(?:[^\/]*@)?(\[[^\]]*\]|[^:\/?#]*)/i.exec(url) || [])[1] || "").replace(/^\[|\]$/g, "");   // as it was typed: new URL() would change its spelling
 const FORM = ["url", "model", "hw", "think", "extra"];
 function saveForm() { try { const o = { preset: presetOf() }; for (const k of FORM) o[k] = $(k).value; localStorage.setItem("plimsoll-form", JSON.stringify(o)); } catch (e) {} }
 function loadForm() { try { const o = JSON.parse(localStorage.getItem("plimsoll-form") || "null"); if (!o) return;
   for (const k of FORM) if (o[k] != null) $(k).value = o[k];
   const r = document.querySelector(`input[name=preset][value="${o.preset}"]`); if (r) r.checked = true; } catch (e) {} }
 
-// ---- the stage: a hull whose waterline is the context, a token scope, the curve as it is measured.
-// The page usually shares the GPU being measured, and a 30 fps GPU-drawn version cost 12% decode at depth 0 in an interleaved A/B
-// (2026-12-10, RTX 5070 driving the display). So: software canvases (willReadFrequently keeps them off the GPU), a timer instead of
-// requestAnimationFrame, FRAME_MS between frames, no CSS animations, and nothing per token but an array push.
+// ---- the stage: one ring for the last second of writing, and two small curves as they are measured.
+// The page usually shares the GPU being measured, so it asks as little of it as it can (SPEC 7): software canvases (willReadFrequently keeps them off the GPU), a timer instead of
+// requestAnimationFrame, FRAME_MS between frames, no CSS animations, and nothing per token but an array push. The two curves are
+// drawn again only when a measurement arrives.
 const FRAME_MS = 100;
 const V = (() => {
-  const S = { on: true, phase: "ready", kind: null, depth: 0, target: 0, limit: 65536, gen: 0, t0: 0, first: null, ttftExp: 0, ev: [], text: "",
-    water: 0, from: 0, pr: null, dec: [], pre: [], raf: 0, last: 0, numT: 0, cells: {} };
-  const C = { ink: "#F5F1E6", ink2: "#A9A190", ink3: "#8B8271", rule: "#2A2419", rule2: "#3B3324", amber: "#E0AE3E", neon: "#3FE0C8", panel: "#171410" };
-  const L = d => Math.log1p(Math.max(0, d)) / Math.log1p(S.limit);
-  function cv(id) { const c = $(id), r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
-    const W = Math.max(1, Math.round(r.width * d)), H = Math.max(1, Math.round(r.height * d));
-    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-    const g = c.getContext("2d", { willReadFrequently: true }); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height); return [g, r.width, r.height]; }
-  function hull(now) {
-    const [g, w, h] = cv("hull"), deck = 22, keel = h - 16, y = d => keel - (keel - deck - 8) * L(d);
-    g.beginPath(); g.moveTo(14, deck); g.lineTo(w - 48, deck); g.quadraticCurveTo(w - 14, deck - 8, w - 10, deck - 10);
-    g.quadraticCurveTo(w - 22, keel - 30, w - 70, keel); g.lineTo(46, keel); g.quadraticCurveTo(16, keel - 6, 14, keel - 40); g.closePath();
-    g.fillStyle = C.panel; g.fill(); g.strokeStyle = C.rule2; g.lineWidth = 1.5; g.stroke();
-    g.font = "10px system-ui"; g.textAlign = "left";
-    let ly = 1e9; for (const d of [1024, 4096, 16384, 32768, 65536, 131072, 262144].filter(d => d <= S.limit)) {
-      const yy = y(d); g.strokeStyle = C.rule2; g.beginPath(); g.moveTo(22, yy); g.lineTo(34, yy); g.stroke();
-      if (ly - yy >= 12) { g.fillStyle = C.ink3; g.fillText(kk(d), 38, yy + 3.5); ly = yy; } }
-    const wy = y(S.water), ph = now / 600;   // water: translucent over the hull, a moving surface
-    g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 6) g.lineTo(x, wy + Math.sin(x / 22 + ph) * 2.2 + Math.sin(x / 9 - ph * 1.7) * 0.8); g.lineTo(w, h); g.closePath();
-    const gr = g.createLinearGradient(0, wy, 0, h); gr.addColorStop(0, "rgba(63,224,200,.22)"); gr.addColorStop(1, "rgba(63,224,200,.04)"); g.fillStyle = gr; g.fill();
-    g.beginPath(); for (let x = 0; x <= w; x += 6) { const yy = wy + Math.sin(x / 22 + ph) * 2.2 + Math.sin(x / 9 - ph * 1.7) * 0.8; x ? g.lineTo(x, yy) : g.moveTo(x, yy); }
-    g.strokeStyle = "rgba(63,224,200,.75)"; g.lineWidth = 1.2; g.stroke();
-    const mx = w * 0.5; g.strokeStyle = C.amber; g.lineWidth = 2.2;   // the Plimsoll mark rides the waterline
-    g.beginPath(); g.arc(mx, wy, 10, 0, Math.PI * 2); g.stroke(); g.beginPath(); g.moveTo(mx - 22, wy); g.lineTo(mx + 22, wy); g.stroke();
-    g.fillStyle = C.ink; g.font = "600 12px system-ui"; g.fillText(kk(S.water), mx + 28, wy + 4);
-  }
-  function scope(now) {
-    const [g, w, h] = cv("scope"); g.strokeStyle = C.rule; g.beginPath(); g.moveTo(0, h - .5); g.lineTo(w, h - .5); g.stroke();
-    if (S.kind && S.first == null && S.ttftExp > 0) {   // prefill: a bar that fills at the measured prefill speed
-      const f = Math.min(0.97, (now - S.t0) / S.ttftExp); g.fillStyle = "rgba(224,174,62,.18)"; g.fillRect(0, h * 0.3, w, h * 0.4);
-      g.fillStyle = C.amber; g.fillRect(0, h * 0.3, w * f, h * 0.4); g.fillStyle = C.ink; g.font = "600 12px system-ui"; g.textAlign = "center";
-      g.fillText(`reading ${kk(S.target)} tokens`, w / 2, h * 0.5 + 4); return; }
-    const ev = S.ev, span = 3000; if (ev.length < 2) return;
-    let mx = 1; for (let i = Math.max(1, ev.length - 400); i < ev.length; i++) mx = Math.max(mx, 1000 / Math.max(0.2, ev[i] - ev[i - 1]));
-    mx = Math.min(mx, 3 * (S.live || mx)); g.strokeStyle = "rgba(63,224,200,.85)"; g.lineWidth = 1.4; g.beginPath();
-    for (let i = ev.length - 1; i > 0; i--) { const x = w - (now - ev[i]) / span * w; if (x < 0) break;
-      const r = 1000 / Math.max(0.2, ev[i] - ev[i - 1]), hh = Math.min(1, r / mx) * (h - 6); g.moveTo(x, h - 1); g.lineTo(x, h - 1 - hh); }
-    g.stroke();
-  }
-  function curve() {
-    const [g, w, h] = cv("curve"), pad = 30, half = (h - 14) / 2;
-    const panel = (pts, top, color, name) => {
-      const ymax = Math.max(1, ...pts.map(p => p[1])) * 1.18, X = d => pad + (w - pad - 8) * L(d), Y = v => top + half - 12 - (half - 26) * v / ymax;
-      g.strokeStyle = C.rule; g.beginPath(); g.moveTo(pad, top + half - 12); g.lineTo(w - 8, top + half - 12); g.stroke();
-      g.fillStyle = C.ink3; g.font = "10px system-ui"; g.textAlign = "left"; g.fillText(name, pad, top + 9);
-      g.textAlign = "right"; if (pts.length) g.fillText(kk(ymax / 1.18), pad - 4, Y(ymax / 1.18) + 3);
-      const by = {}; for (const [d, v] of pts) { (by[Math.round(d / 512)] = by[Math.round(d / 512)] || []).push([d, v]);
-        g.fillStyle = color; g.globalAlpha = .35; g.beginPath(); g.arc(X(d), Y(v), 2.2, 0, 7); g.fill(); g.globalAlpha = 1; }
-      const md = Object.values(by).map(a => [med(a.map(p => p[0])), med(a.map(p => p[1]))]).sort((a, b) => a[0] - b[0]);
-      g.strokeStyle = color; g.lineWidth = 1.8; g.beginPath(); md.forEach(([d, v], i) => i ? g.lineTo(X(d), Y(v)) : g.moveTo(X(d), Y(v))); g.stroke();
-      for (const [d, v] of md) { g.fillStyle = color; g.beginPath(); g.arc(X(d), Y(v), 3.6, 0, 7); g.fill(); g.fillStyle = C.ink; g.textAlign = "center"; g.fillText(Math.round(v), X(d), Y(v) - 7); }
-      g.fillStyle = C.ink3; g.textAlign = "center"; for (const d of [0, 1024, 16384, 65536].filter(d => d <= S.limit)) g.fillText(d ? kk(d) : "0", X(d), top + half);
-    };
-    panel(S.dec, 0, C.amber, "DECODE tok/s by depth"); panel(S.pre, half + 14, C.neon, "PREFILL tok/s by depth");
-  }
-  function draw(now) {
-    const tgt = S.kind ? (S.first == null ? S.from + (S.target - S.from) * Math.min(1, S.ttftExp ? (now - S.t0) / S.ttftExp : 1) : S.target + S.gen) : S.target;
-    S.water += (tgt - S.water) * (tgt < S.water ? 0.08 : 0.35); hull(now); scope(now); curve();
-    if (now - S.numT > 120) { S.numT = now; let n = "—", u = "tokens / s";   // the big number, ten times a second
-      if (S.first != null && S.ev.length > 2) { S.live = S.wel > 0 ? (S.wgen - 1) / (S.wel / 1000) : S.live;
-        if (S.kind === "cached") { n = Math.round(S.first - S.t0); u = "ms · warm prefix + new tokens"; }
-        else if (S.kind === "prefill" || S.kind === "ttft") { n = kk(S.target / ((S.first - S.t0) / 1000)); u = "tokens / s · prefill"; }
-        else { n = Math.round(S.live); u = "tokens / s · decode"; } }
-      else if (S.kind) { n = ((now - S.t0) / 1000).toFixed(1); u = "seconds · reading the prompt"; }
-      $("bigNum").textContent = n; $("bigUnit").textContent = u; $("ticker").textContent = S.text; $("depthTxt").textContent = kk(S.water); }
-  }
-  function frame() { S.raf = 0; if (!S.on) return; draw(performance.now()); if (running || S.kind) S.raf = setTimeout(frame, FRAME_MS); }
-  const kick = () => { if (S.on && !S.raf) S.raf = setTimeout(frame, 0); };
+  const TAU = Math.PI * 2, C = { ink: "#F7F0DF", dim: "#B3A88F", line: "#2B2720", gold: "#F0B94A", quiet: "#2E2315", pale: "#D9CDB3", hot: "#FF6A48" };
+  const S = { on: true, kind: null, target: 0, gen: 0, t0: 0, first: null, stop: null, ttftExp: 0, ev: [], text: "", pr: null, live: null, wel: 0, wgen: 0, dec: [], pre: [],
+    plan: { dec: [0, 16384, 32768, 65536], pre: [1024, 4096, 16384, 32768, 65536] }, raf: 0, cells: {}, last: null }, bases = {};
+  const dpr = () => Math.min(2, window.devicePixelRatio || 1), soft = c => c.getContext("2d", { willReadFrequently: true });
+  function cv(id) { const c = $(id), W = c.clientWidth, H = c.clientHeight, d = dpr(), w = Math.max(1, Math.round(W * d)), h = Math.max(1, Math.round(H * d));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = soft(c); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); return [g, W, H]; }
+  const geo = w => ({ c: w / 2, r: w * .272, a: w * .307, b: w * .478 }), width = (a, n) => Math.max(1.1, Math.min(5.5, TAU * a / n * .54));
+  function rays(g, c, a, list, len) { g.beginPath(); for (const th of list) { const x = Math.cos(th), y = Math.sin(th); g.moveTo(c + a * x, c + a * y); g.lineTo(c + (a + len) * x, c + (a + len) * y); } g.stroke(); }
+  const turn = (n, from = 0, to = n) => { const L = []; for (let i = from; i < to; i++) L.push(-TAU / 4 + TAU * (i + .5) / n); return L; };
+  function base(w, sun) {   // what never moves, drawn once for each size: the glow, the quiet rays and the disc
+    const d = dpr(), key = [w, d, sun].join(); if (bases[key]) return bases[key]; const o = document.createElement("canvas"); o.width = o.height = Math.round(w * d); const g = soft(o); g.setTransform(d, 0, 0, d, 0, 0);
+    const { c, r, a, b } = geo(w), G = g.createRadialGradient(c, c, r * .9, c, c, w / 2); G.addColorStop(0, `rgba(240,185,74,${sun ? .34 : .17})`); G.addColorStop(.45, `rgba(240,185,74,${sun ? .13 : .07})`); G.addColorStop(1, "rgba(240,185,74,0)"); g.fillStyle = G; g.fillRect(0, 0, w, w);
+    g.lineCap = "round"; g.lineWidth = width(a, 120); g.strokeStyle = sun ? "rgba(240,185,74,.55)" : C.quiet; rays(g, c, a, turn(120), (b - a) * (sun ? .62 : .3));
+    if (!sun) { g.beginPath(); g.arc(c, c, r, 0, TAU); g.fillStyle = "#080604"; g.fill(); g.strokeStyle = "rgba(201,168,102,.8)"; g.lineWidth = 1.5; g.stroke(); }
+    return bases[key] = o; }
+  function dial(now) {
+    const [g, w] = cv("dial"), { c, a, b } = geo(w), full = b - a; g.drawImage(base(w, !document.body.classList.contains("run") && !S.last), 0, 0, w, w); g.lineCap = "round";
+    if (S.last) { const { v, unit, kept } = S.last; if (!v) return; const n = Math.max(1, Math.round(v / unit)), k = Math.min(n, Math.round(kept / unit)); g.lineWidth = width(a, n); g.strokeStyle = "#4B3A20"; rays(g, c, a, turn(n, k, n), full); g.strokeStyle = C.gold; rays(g, c, a, turn(n, 0, k), full); return; }
+    if (S.kind && S.first == null) {   // reading: pale rays go round at the reading speed measured so far, and stop short of the whole
+      if (S.ttftExp > 0) { g.strokeStyle = C.pale; g.lineWidth = width(a, 120); rays(g, c, a, turn(120, 0, Math.floor(120 * Math.min(.97, (now - S.t0) / S.ttftExp))), full * .8); } return; }
+    if (S.first == null) return;       // writing: once around is one second, a ray is a token at the time it arrived, and it fades until its place comes round again
+    const t = S.stop ?? now, age = [[], [], [], [], []]; for (let i = S.ev.length - 1; i >= 0; i--) { const o = t - S.ev[i]; if (o >= 1000) break; age[Math.max(0, Math.min(4, Math.floor(o / 200)))].push(-TAU / 4 + TAU * (((S.ev[i] - S.first) / 1000) % 1)); }
+    g.lineWidth = width(a, Math.max(24, S.live || 60)); g.strokeStyle = C.gold; for (let k = 4; k >= 0; k--) { g.globalAlpha = 1 - k * .17; rays(g, c, a, age[k], full); } g.globalAlpha = 1; }
+  function chart(id, pts, plan, col) {
+    const [g, w, h] = cv(id), T = 32, foot = h - 27, cw = w / plan.length, near = plan.map(d => pts.filter(p => Math.abs(p[0] - d) <= .2 * d + 300).map(p => p[1])), top = Math.max(1, ...near.map(L => med(L) || 0)), y = v => foot - (foot - T) * v / top;
+    g.textAlign = "center"; g.lineCap = "round"; g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(0, foot + .5); g.lineTo(w, foot + .5); g.stroke();
+    plan.forEach((d, i) => { const x = cw * (i + .5), L = near[i], v = med(L); g.fillStyle = L.length ? C.dim : "#6E6451"; g.font = '400 15.5px "Source Sans 3","Segoe UI",system-ui,sans-serif'; g.fillText(d < 1000 ? "0" : Math.round(d / 1024) + "K", x, h - 6);
+      if (v == null) return; const s = num(v); g.strokeStyle = col; g.lineWidth = 8; g.beginPath(); g.moveTo(x, foot - 4); g.lineTo(x, Math.min(foot - 4.1, y(v) + 4)); g.stroke();
+      g.fillStyle = C.ink; g.font = `600 ${Math.min(21, cw / (s.length * .56 + .3)).toFixed(1)}px Barlow,Bahnschrift,"Segoe UI",system-ui,sans-serif`; g.fillText(s, x, Math.min(foot - 4.1, y(v) + 4) - 12); }); }
+  const charts = () => { if (!S.on) return; chart("cw", S.dec, S.plan.dec, C.gold); chart("cr", S.pre, S.plan.pre, C.pale); };
+  const LIVE = "Once around the ring is one second, and each gold ray is a token. Pale rays: it is still reading.";
+  const big = (n, unit) => { const t = String(n); $("bigNum").textContent = t; $("bigNum").className = t.length > 3 ? "long" : ""; $("bigUnit").textContent = unit; };
+  function draw(now) { dial(now); if (S.last || !document.body.classList.contains("run")) return;
+    if (S.first != null && S.ev.length) { S.live = S.wel > 0 ? (S.wgen - 1) / (S.wel / 1000) : S.live; const read = S.target / ((S.first - S.t0) / 1000);
+      if (S.kind === "cached") big(Math.round(S.first - S.t0), "ms until the first word"); else if (S.kind === "prefill" || S.kind === "ttft") big(num(read), "tokens a second, reading"); else if (S.live) big(S.live >= 10 ? Math.round(S.live).toLocaleString("en-US") : S.live.toFixed(1), "tokens a second, writing"); }
+    else if (S.kind) big(((now - S.t0) / 1000).toFixed(1), "seconds, still reading");
+    $("ticker").textContent = S.text; }
+  function frame() { S.raf = 0; if (!S.on) return; draw(performance.now()); if (running) S.raf = setTimeout(frame, FRAME_MS); }
+  const kick = () => { if (S.on && !S.raf) S.raf = setTimeout(frame, 0); }, drop = (L, cell) => L.filter(p => Math.abs(p[0] - cell.depth) > 0.2 * cell.depth + 300);
+  let later = 0; const again = () => { clearTimeout(later); later = setTimeout(() => { charts(); if (!running) dial(performance.now()); }, 120); }; addEventListener("resize", again); if (document.fonts) document.fonts.ready.then(again);
   return {
-    get on() { return S.on; }, set on(v) { S.on = v; $("stage").classList.toggle("off", !v); kick(); },
-    reset(limit) { Object.assign(S, { limit: limit || 65536, dec: [], pre: [], water: 0, text: "", cells: {} }); $("lights").innerHTML = "<i></i>".repeat(16); $("cellgrid").innerHTML = ""; kick(); },
-    phase(p) { $("phase").textContent = p; },
-    begin(kind, target) { if (!S.on) return; Object.assign(S, { kind, target: target || 0, from: 0, gen: 0, t0: performance.now(), first: null, live: null, wel: 0, wgen: 0,
-      ttftExp: (target || 0) / (S.pr || 3000) * 1000 }); S.ev.length = 0; kick(); },
+    get on() { return S.on; }, set on(v) { S.on = v; document.body.classList.toggle("off", !v); again(); kick(); },
+    reset() { Object.assign(S, { kind: null, first: null, stop: null, last: null, dec: [], pre: [], text: "", cells: {} }); S.ev.length = 0; $("lights").innerHTML = "<i></i>".repeat(16); $("cellgrid").innerHTML = ""; $("prog").style.width = "0"; $("key").textContent = LIVE; big("–", ""); charts(); if (S.on) kick(); else dial(0); },
+    begin(kind, target) { if (!S.on) return; Object.assign(S, { kind, target: target || 0, gen: 0, t0: performance.now(), first: null, stop: null, live: null, wel: 0, wgen: 0,
+      ttftExp: (target || 0) / (S.pr || 3000) * 1000 }); S.ev.length = 0; if (S.text && !S.text.endsWith(" · ")) S.text += " · "; kick(); },
     tok(n, s, el, gen) { if (!S.on) return; const now = performance.now(); if (S.first == null) S.first = now;
       for (let i = n - 1; i >= 0; i--) S.ev.push(now - i * 30 / n); S.gen += n; S.wel = el; S.wgen = gen;
-      if (S.ev.length > 6000) S.ev.splice(0, 3000); if (s) S.text = (S.text + s).slice(-700); },
-    end(m) { if (m && m.prompt_tokens >= 1000 && m.ttft_ms && (m.cached || 0) < 64) S.pr = m.prompt_tokens / (m.ttft_ms / 1000);
-      if (m && m.prompt_tokens) S.target = m.prompt_tokens + (m.completion_tokens || 0); S.kind = null; },
-    point(cell, m) { if (cell.kind === "decode" && cell.cls === "prose" && m.tok_s) S.dec.push([m.prompt_tokens, m.tok_s]);
-      if (cell.kind === "prefill" && m.tok_s) S.pre.push([m.prompt_tokens, m.tok_s]); },
-    unpoint(cell) { if (cell.kind === "decode" && cell.cls === "prose") S.dec = S.dec.filter(p => Math.abs(p[0] - cell.depth) > 0.2 * cell.depth + 300);
-      if (cell.kind === "prefill") S.pre = S.pre.filter(p => Math.abs(p[0] - cell.depth) > 0.2 * cell.depth + 300); },
+      if (S.ev.length > 6000) S.ev.splice(0, 3000); if (s) S.text = (S.text + s).slice(-240); },
+    end(m) { if (m && m.prompt_tokens >= 1000 && m.ttft_ms && (m.cached || 0) < 64) S.pr = m.prompt_tokens / (m.ttft_ms / 1000); S.stop = performance.now(); S.kind = null; },
+    point(cell, m) { const L = cell.kind === "decode" && cell.cls === "prose" ? S.dec : cell.kind === "prefill" ? S.pre : null; if (L && m.tok_s && !m.flag) { L.push([m.prompt_tokens, m.tok_s]); charts(); } },
+    unpoint(cell) { if (cell.kind === "decode" && cell.cls === "prose") S.dec = drop(S.dec, cell); if (cell.kind === "prefill") S.pre = drop(S.pre, cell); charts(); },
     light(i, cls) { const e = $("lights").children[i]; if (e) e.className = cls; },
-    grid(cells, reps) { $("cellgrid").innerHTML = ""; for (const c of cells) for (let r = 0; r < reps; r++) { const e = document.createElement("i"); e.title = `${c.id} rep ${r + 1}`; $("cellgrid").appendChild(e); S.cells[c.id + "|" + r] = e; } },
+    grid(cells, reps) { S.plan = { dec: cells.filter(c => c.kind === "decode" && c.cls === "prose").map(c => c.depth), pre: cells.filter(c => c.kind === "prefill").map(c => c.depth) }; charts();
+      $("cellgrid").innerHTML = ""; cells.forEach((c, k) => { for (let r = 0; r < reps; r++) { const e = document.createElement("i"); e.title = `${cellWords(c.id)}, ${r + 1} of ${reps}`; e.dataset.gap = k && !r ? 1 : ""; if (e.dataset.gap) e.style.marginLeft = "4px"; $("cellgrid").appendChild(e); S.cells[c.id + "|" + r] = e; } }); },
     cell(id, rep, cls) { const e = S.cells[id + "|" + rep]; if (e) e.className = cls; },
+    done(v, kept, deep) { clearTimeout(S.raf); S.raf = 0; S.kind = null; const unit = v ? PlimsollCard.unitOf(v) : 1; S.last = { v, unit, kept: kept ?? v };
+      $("key").textContent = !v ? "" : `Each ray is ${unit === 1 ? "one token" : unit + " tokens"} a second.` + (Math.round(kept / unit) < Math.round(v / unit) ? ` The dark ones are lost with ${deep} tokens in front.` : ""); big(v ? num(v) : "–", v ? "tokens a second, nothing in front" : ""); dial(0); },
   };
 })();
 
@@ -355,7 +330,8 @@ const STALL_MS = 100;
 async function chat(c, content, max_tokens, seed, vz) {
   const body = Object.assign({ model: c.model, messages: [{ role: "user", content }], max_tokens, stream: true, stream_options: { include_usage: true }, seed }, c.extra);
   if (vz) V.begin(vz[0], vz[1]); vzOn = !!vz;
-  let m; try { m = (await mw({ op: "chat", url: c.url, body })).result; } finally { vzOn = false; }
+  let m; try { m = (await mw({ op: "chat", url: c.url, body })).result; }
+  catch (e) { const k = needsKey(+(/^HTTP (\d+)/.exec(e.message) || [])[1]); throw k ? new Error(k) : e; } finally { vzOn = false; }
   V.end({ prompt_tokens: m.prompt_tokens, completion_tokens: m.completion_tokens, ttft_ms: m.ttft_ms, cached: m.cached });
   return m;
 }
@@ -383,8 +359,10 @@ async function fidelity(c, entry) {
 }
 async function tryJSON(u) { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }
 
+const needsKey = s => s === 401 || s === 403 ? `the server asks for a key (HTTP ${s}), and this page cannot send one. Start it without a key for the test.` : "";
 async function discover(url) {
-  const models = await tryJSON(url + "/v1/models");
+  let code = 0; const models = await fetch(url + "/v1/models").then(r => { code = r.status; return r.ok ? r.json() : null; }).catch(() => null);
+  if (!models && needsKey(code)) throw new Error(needsKey(code));
   if (!models) {
     // Chrome asks before a public page may reach a server on the same computer, and blocks the request if the answer is no
     // (seen in Chrome 159: "Permission was denied for this request to access the loopback address space").
@@ -393,6 +371,7 @@ async function discover(url) {
       try { const st = (await navigator.permissions.query({ name })).state; if (st === "denied" || (st === "prompt" && !perm)) perm = st; } catch (e) {}
     }
     if (perm === "denied") throw new Error(`the browser is blocking this page from reaching servers on this computer. Open the site settings (the icon at the left of the address bar), allow access to apps on this device / the local network for this page, reload, and run again.`);
+    if (SHUT && /^http:/.test(url)) throw new Error(`cannot reach ${url}/v1/models. ${$("shut").textContent}`);
     throw new Error(`cannot reach ${url}/v1/models — is the server up, does it allow this page's origin (CORS), and did the browser ask to let this page reach this device or the local network (answer Allow)? On an https page, a plain-http endpoint must be localhost or 127.0.0.1.`);
   }
   const m0 = (models.data || [{}])[0], info = { url, model: m0.id, ctx_limit: m0.max_model_len ?? null };
@@ -415,16 +394,16 @@ async function discover(url) {
 
 async function run() {
   running = true; voidReasons = []; $("go").disabled = true; $("dlr").disabled = $("dlc").disabled = true;
-  $("labelrow").style.display = "none"; document.querySelector("#cells tbody").innerHTML = ""; $("log").textContent = "";
+  $("out").hidden = true; document.querySelector("#cells tbody").innerHTML = ""; $("log").textContent = ""; $("est").className = "";
   const st = settings(); if (st.err) { status(st.err, true); running = false; $("go").disabled = false; return; }
-  saveForm(); V.on = $("anim").checked; $("anim").disabled = true;
+  look("run"); saveForm(); V.on = $("anim").checked; $("anim").disabled = true; V.reset(); $("stage").scrollIntoView({ block: "nearest" });
   const c = { url: $("url").value.replace(/\/+$/, ""), extra: st.extra }, keep = $("keep").checked;
   const started = new Date().toISOString(); await guardStart();
   try {
     W = W || await (await fetch("workload.json")).json();
     status("reading the server"); const info = await discover(c.url); c.model = $("model").value.trim() || info.model || "default";
     log(`server: ${info.engine} ${info.engine_build || ""} · ${c.model} · ctx ${info.ctx_limit}`);
-    const limit = info.ctx_limit || 32768; V.reset(limit); const nonce = Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
+    const limit = info.ctx_limit || 32768; const nonce = Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
     const P = (tag, words, seed, tail) => `[plimsoll ${nonce} ${tag}]\n` + (words ? filler(words, seed) + "\n\n" : "") + tail;
     const TAIL = "Summarise the text above in one line.";
     status("warmup"); await chat(c, "Say hello.", 32, 999, ["warmup", 20]);
@@ -461,7 +440,7 @@ async function run() {
       for (let i = 0; i < items.length; i++) { const x = items[i]; status(`canary ${i + 1}/${items.length}${lights ? "" : " (fresh strings after a wrong one)"}`); if (lights) V.light(i, "now");
         let item;
         try { const m = await chat(c, x.q, 4096, seed0 + i, ["canary", 40]), ans = m._visible.trim();
-          const re = new RegExp("(?<![\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
+          const re = new RegExp("(?:^|[^\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
           const v = x.kind === "echo" ? echoVerdict(x.a, ans, m.finish, (await zratio(ans) ?? 1) < 0.15) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans) ? "pass" : "wrong";
           item = { kind: x.kind, q: x.q, pass: v === "pass", verdict: v, answer: ans.slice(0, 120), finish: m.finish }; if (v === "declined") item.declined = true;
         } catch (e) { item = { kind: x.kind, q: x.q, pass: false, verdict: "refused", answer: ("ERROR " + e.message).slice(0, 120), finish: null, refused: true }; }
@@ -503,6 +482,7 @@ async function run() {
       if (cell.kind === "prefill" || cell.kind === "ttft") {
         const [read, why] = coldRead(m.prompt_tokens, m.cached, opening);
         m.read_tokens = read; if (why) m.flag = why; else if ((m.cached || 0) > FREE_REUSE) m.note = "opening-reused";
+        if (m.cached == null) m.note = "cache-unverified";
       }
       if (m.worker_lag_ms > STALL_MS) m.flag = "stalled";
       const z = await zratio(m._text);
@@ -547,9 +527,10 @@ async function run() {
       if (cl.kind === "prefill") { o.wait_ms = med(use.map(r => r.wait_ms)); o.server_tok_s = med(use.map(r => (r.server || {}).prompt_per_second)); }
       if (cl.kind === "cached") o.prefix_cached = med(rs.map(r => r.prefix_tokens_cached));
       o.noisy = !!(m && q3 != null && (q3 - q1) / m > 0.10); return o; });
-    let summ = summarise();
+    let summ = summarise(); const first_pass = [];
     for (const s of summ.filter(x => x.noisy || x.flags.includes("degenerate"))) { const deg = s.flags.includes("degenerate");
       const cl = cells.find(x => x.id === s.id); log(`re-running ${deg ? "cell with a degenerate rep" : "noisy cell"} ${cl.id}`); V.unpoint(cl);
+      first_pass.push({ cell: cl.id, why: deg ? "degenerate" : "noisy", rows: rows.filter(r => r.cell === cl.id) });   // counts for nothing, and stays in the receipt
       for (let i = rows.length - 1; i >= 0; i--) if (rows[i].cell === cl.id) rows.splice(i, 1);
       for (let rep = 0; rep < REPS; rep++) await doCell(cl, rep);
       if (deg) for (const r of rows) if (r.cell === cl.id && !r.note) r.note = "re-run: the first pass had a degenerate rep"; }
@@ -604,21 +585,24 @@ async function run() {
     if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);
     for (const s of summ) if (s.flags.includes("stalled") && !s.n) voidReasons.push(`every rep of ${s.id} stalled`);
     const hw = $("hw").value.trim();
-    receipt = { plimsoll: SPEC, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
+    const told = rows.some(r => r.cached != null), kept = !cells.some(x => x.kind === "cached") || rows.some(r => r.kind === "cached" && r.note !== "no-prefix-cache");
+    receipt = { plimsoll: SPEC, release: RELEASE, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
       workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: st.preset, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
       calibration: { overhead_tokens: overhead, opening_tokens: opening, tokens_per_word: Math.round(tpw * 10000) / 10000 },
       hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: null, fidelity: fid, integrity: integ,
-      cells: summ, concurrency: null, soak: null, order, rows,
+      cells: summ, concurrency: null, soak: null, order, rows, first_pass,
       timing: { clock: "worker", stall_ms: STALL_MS, worker_lag_max_ms: wk.lag_max_ms, worker_lags_over_100ms: wk.lags_over_100ms, stalled_rows: nSt,
         page_hidden_s: Math.round(hiddenMs / 100) / 10, page_hidden_events: hiddenEvents, page_timer_lag_max_ms: Math.round(lagMax) }, void: voidReasons.length ? [...new Set(voidReasons)] : null, reproduce: "web runner, same endpoint and settings",
-      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline", ...integ.filter(x => x.status === "weakened").map(x => x.rule)] };
+      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline", ...(told ? [] : ["cold prefill proven uncached"]), ...(kept ? [] : ["cached-prefill cell (agent turn)"]), ...integ.filter(x => x.status === "weakened").map(x => x.rule)] };
     { const th = rows.filter(r => r.kind === "decode"); receipt.thinking_seen = th.length ? `${th.filter(r => r.thinking).length} of ${th.length} decode answers` : null; }
     receipt.masked = !keep;
     if (!keep) {   // a receipt is made to be posted: keep the owner's network and user name out of it. Only the fields that hold addresses or paths, as in the CLI
-      const host = new URL(c.url).hostname.replace(/^\[|\]$/g, "");
+      const host = hostOf(c.url);
       receipt.reproduce = mask(receipt.reproduce, host); receipt.model = mask(receipt.model, host);   // the model id too: llama.cpp reports the weights' full path as the id
-      for (const [blk, keys] of [["server", ["url", "model", "model_path"]], ["hardware", ["server_argv", "weights_path", "weights_path_in_container"]]])
-        receipt[blk] = Object.fromEntries(Object.entries(receipt[blk]).map(([k, v]) => [k, keys.includes(k) ? mask(v, host) : v]));
+      for (const [blk, keys] of [["server", ["url", "model", "model_path"]], ["fidelity", ["reference", "error"]]])
+        if (receipt[blk]) receipt[blk] = Object.fromEntries(Object.entries(receipt[blk]).map(([k, v]) => [k, keys.includes(k) ? mask(v, host) : v]));
+      for (const x of receipt.integrity) if (/did not run/.test(x.detail)) x.detail = mask(x.detail, host);           // the server's own words about an error
+      for (const x of [...receipt.canary.items, ...(receipt.canary.again || [])]) if (x.refused) x.answer = mask(x.answer, host);
     }
     receipt.derived = derived(receipt);
     receipt.receipt_sha = await receiptSha(receipt); receipt.label = label(receipt);
@@ -627,7 +611,7 @@ async function run() {
   } catch (e) {
     const net = /network error|failed to fetch|load failed/i.test(e.message || "");   // the endpoint went away mid-run: say so, not a stack trace
     status(net ? "the endpoint stopped answering. No receipt was made; check the server and run again." : "error: " + e.message, true);
-    log(net ? "ERROR the endpoint stopped answering (" + e.message + ")" : "ERROR " + (e.stack || e)); guardStop().catch(() => {}); }
+    log(net ? "ERROR the endpoint stopped answering (" + e.message + ")" : "ERROR " + (e.stack || e)); guardStop().catch(() => {}); running = false; look("idle"); V.reset(); }
   running = false; $("go").disabled = false; $("anim").disabled = false;
 }
 
@@ -667,51 +651,64 @@ async function receiptSha(rec) {
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
+// what it means when a reading was left out, or carries a note
+const ODD = { "depth-miss": "not the length asked for", cached: "partly known before", stalled: "the browser stalled", short: "ended early", degenerate: "went in circles", "opening-reused": "opening known, not counted", "no-prefix-cache": "kept nothing from before", "cache-unverified": "the server does not say what it knew", "re-run: the first pass had a degenerate rep": "" };
 function finish() {
-  $("label").textContent = receipt.label; $("label").style.display = "block"; $("labelrow").style.display = "flex"; $("cpl").textContent = "Copy label";
+  const bad = !!receipt.void, dec = receipt.cells.filter(c => c.kind === "decode" && c.cls === "prose" && c.median).sort((a, b) => a.depth - b.depth), d0 = cellOf(receipt, "decode_prose_0"), v0 = d0 && d0.median, last = dec[dec.length - 1];
+  running = false; look("done"); $("out").hidden = false; $("verdict").textContent = bad ? "Why it does not count" : v0 ? `It writes ${num(v0)} tokens a second` : "Your result"; $("verdict").className = bad ? "bad" : "";
+  $("why").textContent = bad ? `${PlimsollCard.reasons(receipt.void).join("; ").replace(/^./, c => c.toUpperCase())}. The receipt keeps everything, but no number in it counts.`
+    : (v0 ? "That is with nothing in front of the answer. " + (last !== d0 ? `With ${Math.round(last.depth / 1024)}K tokens in front it is ${num(last.median)}. ` : "") : "") + `${receipt.canary.passed} of ${receipt.canary.of} questions were answered right.`;
+  $("label").textContent = receipt.label; $("cpl").textContent = "Copy";
   const tb = document.querySelector("#cells tbody"); tb.innerHTML = "";
-  for (const s of receipt.cells) tb.insertAdjacentHTML("beforeend", `<tr><td>${s.id}</td><td>${s.depth ?? ""}</td><td>${s.median ?? "–"}</td><td>${s.iqr ? s.iqr.join("–") : ""}</td><td>${s.n}/${s.of}</td><td class="flag">${[...s.flags, ...s.notes].join(" ")}</td></tr>`);
-  PlimsollCard.render(receipt, $("card"));
+  for (const s of receipt.cells) { const u = s.metric === "ttft_ms" ? "ms" : "tok/s", odd = s.flags.map(f => ODD[f] || f).join(", "), again = receipt.first_pass.find(x => x.cell === s.id);
+    const note = [...s.notes.map(f => f === "no-prefix-cache" && s.prefix_cached == null ? "the server does not say what it kept" : ODD[f] ?? f), again && (again.why === "noisy" ? "timed twice, the first time was uneven" : "timed twice, an answer went in circles")].filter(Boolean).join(", ");
+    tb.insertAdjacentHTML("beforeend", `<tr><td>${cellWords(s.id)}<small>${s.id}, ${s.depth == null ? "no" : Math.round(s.depth).toLocaleString("en-US")} tokens</small></td><td><b>${num(s.median)}</b> ${u}</td><td>${s.iqr ? s.iqr.map(num).join(" to ") : ""}</td><td>${s.n} of ${s.of}${odd ? `<span class="flag">${odd}</span>` : ""}${note ? `<small>${note}</small>` : ""}</td></tr>`); }
+  PlimsollCard.render(receipt, $("card")); fitCard(); V.done(bad ? null : v0, bad || !last ? null : last.median, last && Math.round(last.depth / 1024) + "K");
   $("dlr").disabled = $("dlc").disabled = false;
   status(receipt.void ? "VOID — " + receipt.void.join("; ") : "done · receipt " + receipt.receipt_sha.slice(0, 12), !!receipt.void);
 }
+const fitCard = () => { $("card").style.transform = `scale(${$("cardwrap").clientWidth / 1080})`; }; addEventListener("resize", fitCard);
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
 $("go").onclick = run;
 // what this machine's last run here took (kept in this browser only), in place of the reference figure
 function showEst() { let s = 0; try { s = +localStorage.getItem("plimsoll-last-s") || 0; } catch (e) {}
-  if (s > 0) $("est").textContent = `Your last run here took ${Math.floor(s / 60)} min ${s % 60} s. A live estimate appears once the first round is done.`; }
+  if (s > 0) $("est").textContent = `16 questions, then each speed five times. Your last run here took ${Math.floor(s / 60)} min ${s % 60} s.`; }
 showEst();
 $("cpl").onclick = async () => { const t = receipt.label; let ok = false;
   try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {   // no clipboard permission: select the text so Ctrl+C works
     const r = document.createRange(); r.selectNodeContents($("label")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-  $("cpl").textContent = ok ? "Copied" : "Selected — press Ctrl+C"; };
-loadForm();
+  $("cpl").textContent = ok ? "Copied" : "Selected, now press Ctrl+C"; };
+loadForm(); $("shut").hidden = !SHUT;
 for (const e of document.querySelectorAll("input[name=preset]")) e.onchange = refreshSettings;
 $("think").onchange = refreshSettings; $("extra").oninput = refreshSettings;
 $("anim").onchange = () => { if (!running) V.on = $("anim").checked; };
-refreshSettings(); V.reset(); V.on = $("anim").checked;
+refreshSettings(); look("idle"); V.reset(); V.on = $("anim").checked;
 $("dlr").onclick = () => download(`plimsoll-${receipt.receipt_sha.slice(0, 12)}.json`, new Blob([JSON.stringify(receipt, null, 1)], { type: "application/json" }));
 let fontCss = null;
 async function cardFonts() {     // same-origin files only; absent (the download, opened locally) the card keeps its system faces
   if (fontCss != null) return fontCss;
-  const faces = [["IBM Plex Sans", "100 700", "../fonts/plex-sans.woff2"], ["IBM Plex Serif", "400", "../fonts/plex-serif-400.woff2"]];
+  const faces = [["Source Serif 4", 400, "91.5%", "../fonts/SourceSerif4Subhead-Regular.ttf.woff2"], ["Source Sans 3", 400, "104%", "../fonts/SourceSans3-Regular.ttf.woff2"], ["Barlow", 600, "100%", "../fonts/Barlow-SemiBold-latin.woff2"]];
   try {
-    const parts = await Promise.all(faces.map(async ([fam, wt, url]) => {
+    const parts = await Promise.all(faces.map(async ([fam, wt, adj, url]) => {
       const r = await fetch(url); if (!r.ok) throw new Error(url); const b = new Uint8Array(await r.arrayBuffer()); let bin = "";
       for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-      return `@font-face{font-family:"${fam}";font-weight:${wt};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`; }));
+      return `@font-face{font-family:"${fam}";font-weight:${wt};size-adjust:${adj};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`; }));
     fontCss = parts.join("");
   } catch (e) { fontCss = ""; }
   return fontCss;
 }
-$("dlc").onclick = async () => {   // the card is HTML+SVG: serialise it into an SVG foreignObject and rasterise at 2x
-  const node = $("card").firstElementChild, css = (await cardFonts()) + document.getElementById("pl-card-css").textContent;
-  const xml = new XMLSerializer().serializeToString(node);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><foreignObject width="1080" height="1350"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${xml}</div></foreignObject></svg>`;
-  const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); await img.decode();
-  const cv = document.createElement("canvas"); cv.width = 2160; cv.height = 2700; const g = cv.getContext("2d"); g.scale(2, 2); g.drawImage(img, 0, 0);
-  cv.toBlob(b => download(`plimsoll-card-${receipt.receipt_sha.slice(0, 12)}.png`, b), "image/png");
+$("dlc").onclick = async () => {   // the card is HTML+SVG: serialize it into an SVG foreignObject and rasterise at 2x
+  try {
+    const node = $("card").firstElementChild, css = (await cardFonts()) + document.getElementById("pl-card-css").textContent;
+    const xml = new XMLSerializer().serializeToString(node);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><foreignObject width="1080" height="1350"><div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${xml}</div></foreignObject></svg>`;
+    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); await img.decode();
+    const cv = document.createElement("canvas"); cv.width = 2160; cv.height = 2700; const g = cv.getContext("2d"); g.scale(2, 2); g.drawImage(img, 0, 0);
+    const b = await new Promise(q => cv.toBlob(q, "image/png")); if (!b) throw new Error("no picture"); download(`plimsoll-card-${receipt.receipt_sha.slice(0, 12)}.png`, b);
+  } catch (e) { $("dlc").textContent = "Not possible here, take a screenshot"; log("card picture: " + (e.message || e)); }
 };
+// the menu on a phone: a tap opens the list, a touch anywhere else closes it
+{ const b = document.querySelector("button.menu"), set = on => { b.parentElement.classList.toggle("shown", on); b.setAttribute("aria-expanded", on); }; b.onclick = () => set(!b.parentElement.classList.contains("shown")); addEventListener("pointerdown", e => { if (!e.target.closest(".top nav,button.menu")) set(false); }); addEventListener("pagehide", () => set(false)); }
 window.__plimsoll = { get receipt() { return receipt; } };
 </script>
 </body>

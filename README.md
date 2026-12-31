@@ -1,6 +1,6 @@
 # Plimsoll Bench — a decode/prefill speed standard for LLM serving
 
-Version 0.2, draft, open for testing. Site and browser runner: https://plimsollbench.com/
+Version 0.2.1. Its rules are version 0.2, a draft, open for testing. Site and browser runner: https://plimsollbench.com/
 Questions, broken runs and anything that confused you: open an issue here, or write to hello@netsphere.com.ai.
 
 A Plimsoll line is the mark on a ship's hull that shows how deep it may sit. This one shows how fast a model serves as
@@ -17,11 +17,12 @@ writes down everything needed to check the number afterwards.
 
 - **A label** to paste:
   `Plimsoll 0.2 · decode 72 @0 / 61 @65.2K · prefill 2.7K @32.6K · agent turn 15.9 s · RTX 5070 · llama.cpp b12977-1579b0254 · gemma-4-12b-it-qat-q4_0.gguf · canary 16/16 · #c0a420`
-- **A card** (1080×1350 PNG) to post.
-- **A receipt** (JSON, hashed) that anyone can re-check: `plimsoll.py verify receipt.json` recomputes every reading from
-  the raw rows and checks the file against its own hash, so a number changed by hand is caught. (The hash has no key: it
-  cannot show that the run took place, or stop a careful forgery. Only repeating the run does, and the receipt carries the
-  command. A browser version of the same check is at https://plimsollbench.com/verify/.)
+- **A card** (a PNG, 2160×2700) to post.
+- **A receipt** (JSON, hashed) that anyone can re-check: `plimsoll.py verify receipt.json` checks the file against its
+  own hash, works out the reading of every cell again from the raw rows, grades the speeds against the memory ceiling
+  again and writes the label again, so a number changed by hand is caught, in the file or in the label. (The hash has no
+  key: it cannot show that the run took place, or stop a careful forgery. Only repeating the run does, and the receipt
+  carries the command. A browser version of the same check is at https://plimsollbench.com/verify/.)
 
 ## Run it
 
@@ -32,31 +33,34 @@ From a terminal (Python 3.9 or newer, standard library only, one file):
 
 ```
 python plimsoll.py doctor --url http://127.0.0.1:8080      # which rules this engine lets Plimsoll enforce
-python plimsoll.py run --url http://127.0.0.1:8080 --extra '{"temperature":1.0,"top_p":0.95,"top_k":20}'
-python plimsoll.py run --url http://127.0.0.1:8080 --tier full          # + concurrency curve, energy, hardware read
+python plimsoll.py run --url http://127.0.0.1:8080 --extra temperature=1.0 top_p=0.95 top_k=20
+python plimsoll.py run --url http://127.0.0.1:8080 --tier full          # + several users at once
 python plimsoll.py verify plimsoll-<date>.json
 python plimsoll.py card plimsoll-<date>.json                              # re-render the card
 ```
 
-Run it on the machine the server runs on. It then reads the hardware itself: which GPUs the server process is on, their
-clocks and power, the server's real command line, and the weights file's own header. Useful flags when it cannot:
-`--weights PATH`, `--bandwidth-gbs N`, `--speculative`, `--gpus 0,1`, `--hw "text"`.
+Run it on the machine the server runs on. In both tiers it then reads the hardware itself: which GPUs the server process
+is on, their clocks and power, the server's real command line, and the weights file's own header. Useful flags when it
+cannot: `--weights PATH`, `--bandwidth-gbs N`, `--speculative`, `--gpus 0,1`, `--hw "text"`.
 
-A receipt is made to be posted, so network addresses and home-folder user names are masked in it by default
-(`--no-mask` keeps them).
+A receipt is made to be posted. So addresses and names of a private network, and the user name in the path of a home
+folder, are masked in it (`--no-mask` keeps them), and keys and tokens always are. Only what can be recognized as such is
+masked: a folder or a model you named after yourself stays. Read the start command in a receipt before you post it.
 
 ## The rules, in one breath
 
-Depth is **tokens in the context, read back from the server**, never a nominal figure. Prefill is cold, proven
-uncached on every rep, and a throwaway request goes first, so that the server's housekeeping after the last one is not
+Depth is **tokens in the context, read back from the server**, never a nominal figure. Prefill is cold: every
+prompt is new, and where the server reports how much it reused, each rep is proven uncached (where it does not, the card
+says so). A throwaway request goes first, so that the server's housekeeping after the last one is not
 timed as reading. Decode is timed over the decode phase only, in four content classes (speculative decoding speed
 depends on the text), drawn fresh for every run from a public pool by a seed nobody knows beforehand. Five reps,
 median, interquartile range, cells in shuffled order. **Every run carries a correctness canary**: a server that answers
-wrong, loops, or corrupts under batching gets a receipt stamped **VOID**, and the card says so. **Engine-side shortcuts
-are VOID too**: identical outputs for different prompts (replay), and decode faster than the memory can be read
-(bandwidth ÷ active weight bytes, from the weights' own headers) with no drafter or declared speculation to explain it.
-Declared speculation above that ceiling stays valid but is printed on the card and the label. Full definitions:
-[SPEC.md](SPEC.md).
+wrong or runs in circles gets a receipt stamped **VOID**, and the card says so. The full tier checks this once more while
+several people ask at once. **Engine-side shortcuts are VOID too**: identical outputs for different prompts (replay), and
+decode more than 1.25 times as fast as the memory can be read (bandwidth ÷ active weight bytes, from the weights' own
+headers) with no drafter or declared speculation to explain it. The program knows the bandwidth of 31 NVIDIA and 42 AMD
+names; for any other card give it with `--bandwidth-gbs`. Speed above the ceiling that has an explanation stays valid and
+is printed on the card and the label. Full definitions: [SPEC.md](SPEC.md).
 
 ## What it has been run on
 
@@ -75,15 +79,20 @@ December 2026. Each number is the middle one of three full runs.
 | H200 NVL | 163 | 156 | 153 | 5.0K | 34 ms |
 
 The RTX 5070 was also drawing a Windows desktop; the other machines run Linux. The H200 used the CUDA 12.8 variant of
-the same build.
+the same build. The RTX PRO 6000 was timed while the cards beside it ran tests of their own.
 
 The receipts behind these rows, and those of 14 more model files, are on the site: https://plimsollbench.com/baseline/.
 [results/](results/) here holds the lab's receipts of version 0.1. Their decode speeds compare with version 0.2, their
 prefill speeds do not; the [changelog](https://plimsollbench.com/changelog/) says why.
 
 Not yet run by anyone we know of: a real AMD Radeon card (the AMD reader is written from the kernel's documentation and
-is tested here only against a copy of the driver's file layout), Apple Silicon, Intel Arc, Ollama, LM Studio, and Safari
-for the browser runner. A receipt from any of these, working or broken, is the most useful thing you can send.
+is tested here only against a copy of the driver's file layout), a model on Apple Silicon (the tests pass on a Mac with an
+M4 Max, but nothing has been timed there), Intel Arc, Ollama and LM Studio. A receipt from any of these, working or broken,
+is the most useful thing you can send.
+
+Safari does not let the Runner on the site reach a server on the same computer (WebKit bug 171934). Use Chrome, Edge or
+Firefox, or the copy of the Runner that comes with this repository (`python -m http.server` in this folder,
+then http://127.0.0.1:8000/web/): that one works in Safari.
 
 ## Where receipts go
 
@@ -101,7 +110,7 @@ python -m unittest discover -s tests -v
 ```
 
 No GPU, no model, no network: about four minutes. A whole run goes against `tests/stand_in_engine.py`; the verifier is
-shown an edited receipt and a forged one; a replaying server, a wrong-answering server, a server that serves "cold"
+shown an edited receipt, a forged one and one with another label; a replaying server, a wrong-answering server, a server that serves "cold"
 prefill from cache, one that holds its output back and one that misreports its token counts are each shown to end in
 VOID; a model that only rewrites the canary's strings a little is shown not to; the weight-header readers are checked on
 files built in the test; the speed ceiling's grades are checked one by one.
