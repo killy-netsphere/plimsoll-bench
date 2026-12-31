@@ -5,7 +5,8 @@ They cover the parts a receipt's honesty rests on: a whole run against the stand
 edited receipt, each cheat being caught, the weight-header readers (GGUF and safetensors), the bandwidth ceiling's grades,
 the AMD reader against a file tree laid out as the amdgpu driver lays it out, and every published receipt in results/.
 """
-import contextlib, glob, io, json, os, shutil, struct, subprocess, sys, tempfile, threading, unittest
+import contextlib, glob, io, json, os, random, re, shutil, struct, subprocess, sys, tempfile, threading, time, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT); sys.path.insert(0, HERE)
@@ -48,6 +49,16 @@ class WholeRun(unittest.TestCase):
         self.assertIsNone(r["void"]); self.assertEqual((r["canary"]["passed"], r["canary"]["of"]), (16, 16))
         self.assertTrue(quiet(P.verify, self.path)[0])
         self.assertEqual(r["receipt_sha"], P.receipt_sha(r)); self.assertIn("#" + r["receipt_sha"][:6], r["label"])
+
+    def test_a_reading_halfway_between_two_hundredths_verifies(self):
+        """The middle of 510.15 and 510.16 is 510.155. The browser rounds it up, Python down, and both are the reading of these rows (SPEC 8b)."""
+        for stored, ok in ((510.15, True), (510.16, True), (510.14, False), (510.17, False)):
+            rec = json.loads(json.dumps(self.rec)); cell = next(c for c in rec["cells"] if c["id"] == "decode_prose_0")
+            two = [r for r in rec["rows"] if r["cell"] == cell["id"]]; self.assertEqual(len(two), 2)
+            for r, v in zip(two, (510.15, 510.16)): r["tok_s"] = v; r["flag"] = None
+            cell["median"] = stored; rec["label"] = P.label(rec); rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec); path = os.path.join(self.tmp, "half.json")
+            with open(path, "w", encoding="utf-8") as fh: json.dump(rec, fh)
+            got, said = quiet(P.verify, path); self.assertEqual((got, "MISMATCH decode_prose_0" in said), (ok, not ok), said)
 
     def test_depth_is_what_the_server_counted(self):
         for row in self.rec["rows"]:
@@ -103,6 +114,39 @@ class WholeRun(unittest.TestCase):
                 (async()=>{ const o=[]; for (const p of process.argv.slice(2)) { const r=await window.PlimsollVerify.verify(fs.readFileSync(p,"utf8")); o.push([r.ok, r.labelMatches, r.labelDerived]); } console.log(JSON.stringify(o)); })();"""
         out = subprocess.run(["node", "-e", js, os.path.join(ROOT, "site", "verify", "verify.js"), *want], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(json.loads(out.stdout or "null"), list(want.values()), out.stderr[-400:])
+
+    def test_several_users_are_worked_out_again_from_their_streams(self):      # by the program and by the site's verifier, line for line; an edited total is refused even with a fresh hash
+        S = [[[3.6, 503.3, 256, 3.6]], [[3.2, 571.9, 256, 3.2], [5.9, 572.35, 256, 5.71]], [[10, 20, 1, 10], [12.5, 900, 255, 12.25], [901, 1800.5, 256, 900.99]], [[5, 5, 1, 5]]]
+        rows = [dict({"c": len(s) + (i == 2)}, **P.users_row(s), errors=int(i == 2), degenerate=0, flag=None, streams=s) for i, s in enumerate(S)] + [{"c": 8, "error": "no stream produced tokens"}, {"c": 16, "aggregate_tok_s": 1.0}]
+        self.assertEqual([r.get("overlapping") for r in rows[:4]], [1, 2, 2, 0]); self.assertIsNone(rows[3]["aggregate_tok_s"]); self.assertEqual(rows[0]["aggregate_tok_s"], 512.3)
+        files = {}
+        def put(name, change):
+            rec = json.loads(json.dumps(self.rec)); rec["concurrency"] = json.loads(json.dumps(rows)); change(rec["concurrency"]); rec["receipt_sha"] = P.receipt_sha(rec); rec["label"] = P.label(rec)
+            p = os.path.join(self.tmp, name + ".json"); json.dump(rec, open(p, "w", encoding="utf-8")); files[p] = quiet(P.verify, p); return files[p]
+        self.assertTrue(put("same", lambda c: None)[0]); self.assertTrue(put("rounded", lambda c: c[1].update(aggregate_tok_s=round(c[1]["aggregate_tok_s"] + .1, 1)))[0])
+        for key, by in (("aggregate_tok_s", 50), ("per_user_tok_s", 9), ("ttft_p50_ms", -1), ("ttft_p99_ms", -1), ("overlapping", 1), ("errors", 1)):
+            ok, said = put(key, lambda c: c[1].update({key: c[1][key] + by})); self.assertFalse(ok); self.assertIn("MISMATCH 2 users: " + key, said)
+        self.assertIn("MISMATCH 1 users: aggregate_tok_s stored 5.0 recomputed None", put("made up", lambda c: c[3].update(aggregate_tok_s=5.0))[1])
+        if not (shutil.which("node") and os.path.exists(os.path.join(ROOT, "site", "verify", "verify.js"))): return
+        js = """const fs=require("fs"); globalThis.window=globalThis; (0,eval)(fs.readFileSync(process.argv[1],"utf8"));
+                (async()=>{ const o=[]; for (const p of process.argv.slice(2)) { const r=await window.PlimsollVerify.verify(fs.readFileSync(p,"utf8")); o.push([r.ok, r.cliOutput.join("\\n")]); } console.log(JSON.stringify(o)); })();"""
+        out = subprocess.run(["node", "-e", js, os.path.join(ROOT, "site", "verify", "verify.js"), *files], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(out.stdout or "null"), [[ok, said.strip()] for ok, said in files.values()], out.stderr[-400:])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_web_runner_reads_several_streams_the_same_way(self):
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); r = random.Random(7); L = []
+        for n in (1, 2, 3, 4, 8, 16, 32):
+            for _ in range(6):
+                s = []
+                for _ in range(n): a = r.uniform(3, 900); s.append([round(a, 2), round(a + r.choice((0, r.uniform(1, 4000))), 2), r.choice((1, 2, 255, 256)), round(a - r.uniform(0, 2), 2)])
+                L.append(s)
+        js = "".join(re.search(r"(?s)" + p, page).group(0) + "\n" for p in (r"const med = [^\n]*", r"const quant = [^\n]*", r"const r2 = [^\n]*", r"const usersRow = .*?\}; \};"))
+        got = json.loads(subprocess.run(["node", "-e", js + ";console.log(JSON.stringify(%s.map(usersRow)))" % json.dumps(L)], capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
+        for s, g in zip(L, got):
+            for k, v in P.users_row(s).items():
+                if v is None: self.assertIsNone(g[k])
+                else: self.assertAlmostEqual(g[k], v, delta=0.101, msg=k)
 
     def test_receipt_names_its_client_and_is_masked(self):
         self.assertEqual(self.rec["client"], "cli"); self.assertEqual(self.rec["client_sha"], P.CLIENT_SHA); self.assertTrue(self.rec["masked"])
@@ -206,6 +250,29 @@ class Cheats(unittest.TestCase):
 
     # ---- a server that misreports (SPEC 5d)
     def test_output_held_back_then_released_fast_is_void(self): self.assertIn("does not depend on the length", self._void(burst=8))
+    def test_text_collected_on_the_way_is_void(self): self.assertIn("an answer arrives as it is written", self._void(clump=48))
+    def test_a_few_tokens_at_a_time_are_how_drafting_ahead_looks(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine(clump=8) as url: rec = run(url, tmp)[1]
+        self.assertIsNone(rec["void"]); self.assertEqual([c["status"] for c in rec["integrity"] if c["rule"] == "an answer arrives as it is written"], ["ok"])
+    def test_the_largest_piece_is_the_same_on_a_slow_computer(self):
+        """A piece is what came without waiting for it. A computer that takes long over every line must not cut it into small ones."""
+        def slow(s, *a, **k):
+            end = time.perf_counter() + 0.0003
+            while time.perf_counter() < end: pass
+            return json.loads(s, *a, **k)
+        with Engine(clump=128, pace=0.0005) as url:
+            for loads in (json.loads, slow):
+                with mock.patch.object(P, "json", types.SimpleNamespace(loads=loads, dumps=json.dumps)): m = P.Client(url, "stand-in", {}).chat("Write a story.", 512, 1)
+                self.assertEqual(m["events"], 512); self.assertGreaterEqual(m["max_burst"], 120)
+        with Engine(pace=0.004) as url: self.assertLess(P.Client(url, "stand-in", {}).chat("Write a story.", 64, 1)["max_burst"], 16)
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_largest_piece_of_an_answer(self):
+        grid = [dict(max_burst=b, events=e, completion_tokens=n) for n in (None, 64, 512) for e in (5, 64, 512) for b in (1, 2, 16, 32, 33, 64, 128, 512) if b <= e]
+        at = lambda b, e, n: P.clump(dict(max_burst=b, events=e, completion_tokens=n))
+        self.assertEqual((at(32, 512, 512), at(33, 512, 512) > .06, at(1, 5, 512), at(1, 64, 512), at(4, 64, 512), at(5, 64, 512)), (0, True, .2, 0, 0, 5 / 64))   # also where one event holds many tokens
+        html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); i = html.index("const clump = "); js = html[i:html.index("\n", i)]
+        got = json.loads(subprocess.run(["node", "-e", js + "\nconsole.log(JSON.stringify(%s.map(clump)))" % json.dumps(grid)], capture_output=True, text=True, timeout=60).stdout)
+        self.assertEqual(got, [P.clump(r) for r in grid])
     def test_half_the_tokens_reported_as_all_of_them_is_void(self): self.assertIn("counted as the server counts a prompt", self._void(ctok=2))
     def test_prompt_tokens_counted_double_is_void(self): self.assertIn("token counts are in a believable range", self._void(ptok=2))
 
@@ -281,6 +348,37 @@ class FullTier(unittest.TestCase):
         cc = rec["canary_concurrent"]
         self.assertGreater(cc["refused"], 0); self.assertNotIn("echo canary failed under concurrency", rec["void"] or [])
         self.assertTrue(all(i["pass"] for i in cc["items"] if not i.get("refused")))
+        for r in rec["concurrency"]: self.assertEqual(len(r["streams"]), r["c"] - r["errors"])
+
+    def test_a_curve_of_several_users_can_be_worked_out_again(self):
+        with tempfile.TemporaryDirectory() as tmp, Engine() as url: path, rec = run(url, tmp, "--tier", "full", "--max-conc", "8"); said = quiet(P.verify, path)
+        self.assertTrue(said[0]); self.assertIsNone(rec["void"]); self.assertIn(8, [r["c"] for r in rec["concurrency"]])
+        for r in rec["concurrency"]: self.assertEqual((len(r["streams"]), min(s[0] for s in r["streams"]) > 0), (r["c"], True)); self.assertGreaterEqual(max(s[0] for s in r["streams"]) + 0.02, max(s[3] for s in r["streams"]))
+
+
+# web/worker.js in node. The answer comes in two parts, and the browser can be held up before the request (BEFORE ms) or at the very end of the answer (END ms).
+HELD = r"""
+const [file, own, before, end] = process.argv.slice(1), src = require("fs").readFileSync(file, "utf8"), hold = ms => { const e = performance.now() + ms; while (performance.now() < e); };
+const part = new TextEncoder().encode("data: " + JSON.stringify({ choices: [{ delta: { content: "word " } }] }) + "\n\n"); let i = 0;
+globalThis.fetch = async () => ({ ok: true, body: { getReader: () => ({ read: async () => ++i === 1 ? (await new Promise(q => setTimeout(q, 80)), { value: part }) : i === 2 ? (hold(+end), { value: part }) : { done: true } }) } });
+const said = [], M = new Function("document", src + "\nreturn MEASURE;")({})(m => said.push(m), own === "worker");   // with a document the file only defines it
+(async () => { await M.hear({ op: "start" }); if (own !== "worker") setInterval(M.beat, 50);                        // for the page the beats come from the worker
+  await new Promise(q => setTimeout(q, 120)); hold(+before); await M.hear({ op: "chat", id: 7, url: "", body: {} });
+  const r = said.find(m => m.id === 7 && "ok" in m).result; console.log(JSON.stringify([r.worker_lag_ms, r.decode_s])); process.exit(0); })();
+"""
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class HeldUp(unittest.TestCase):
+    """What the web runner's clock says about a browser that was held up (SPEC 8)."""
+    def lag(self, own, before=0, end=0):
+        p = subprocess.run(["node", "-e", HELD, os.path.join(ROOT, "web", "worker.js"), own, str(before), str(end)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr); return json.loads(p.stdout)
+    def test_a_hold_up_that_lasts_to_the_end_is_seen(self):
+        for own in ("worker", "page"): lag, s = self.lag(own, end=300); self.assertGreater(lag, 200, own); self.assertGreater(s, 0.29)
+    def test_the_time_the_page_takes_to_write_a_prompt_is_not_a_hold_up(self): self.assertLess(min(self.lag("page", before=300)[0] for _ in range(3)), 100)
+    def test_a_browser_that_keeps_up_says_so(self):
+        for own in ("worker", "page"): self.assertLess(min(self.lag(own)[0] for _ in range(3)), 100, own)
+    def test_no_time_at_all_is_written_as_nothing(self): self.assertTrue(all(s == 0 or s >= 1e-4 for s in (self.lag("worker")[1] for _ in range(3))))   # 0.00005 looks different in JavaScript and in Python, and the checksum would notice
 
 
 def write_gguf(path, tensors, kv=()):
@@ -516,7 +614,8 @@ class Small(unittest.TestCase):
         self.assertNotIn("Alice", json.dumps(rec)); self.assertNotIn("Smith", json.dumps(rec)); self.assertNotIn("10.0.0.5", json.dumps(rec))
         P.mask_receipt(dict(rec, fidelity=None), "10.0.0.5")
         self.assertEqual(os.path.basename(rec["model"]), "m.gguf"); self.assertEqual(rec["server"]["engine"], "llama.cpp")
-        self.assertIn("receipt.model = mask(receipt.model, host)", open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read())
+        page = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read()
+        for line in ("hosts = [c.url, ...names.filter(u => !isHere(u))].map(hostOf), hide = o => hosts.reduce((x, h) => mask(x, h), o);", "receipt.model = hide(receipt.model);"): self.assertIn(line, page)
 
     def test_web_runner_masks_with_the_same_table(self):                     # no browser here: the runner's patterns are pinned to the program's, character for character
         html = open(os.path.join(ROOT, "web", "index.html"), encoding="utf-8").read(); at = html.index("const MASKS = [")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plimsoll v0.2.1 — decode/prefill speed standard, reference CLI. Standard library only.
+"""Plimsoll v0.2.2 — decode/prefill speed standard, reference CLI. Standard library only.
 
     python plimsoll.py run --url http://127.0.0.1:8080 [--tier quick|full] [--extra temperature=1.0 top_p=0.95 top_k=20] [--out receipt.json]
     python plimsoll.py verify receipt.json        # recompute every reading from the rep rows
@@ -10,7 +10,7 @@ receipt VOID with the reason — it is never silently corrected.
 import argparse, decimal, hashlib, json, math, os, platform, random, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 SPEC = "0.2"                                                                  # the rules, stamped into every receipt
-RELEASE = "0.2.1"                                                             # this program: a fix that changes no rule and no reading counts up here only
+RELEASE = "0.2.2"                                                             # this program: a fix that changes no rule and no reading counts up here only
 VOCAB = ("ledger lantern harbor quartz orbit meadow cipher anvil willow ember canyon falcon velvet prism tundra galleon thistle "
          "mosaic beacon ridge saffron glacier compass kestrel marble harvest cobalt juniper atlas tide furnace lattice").split()
 TOPICS = ["tidal power", "the printing press", "coral reefs", "railway signalling", "bread fermentation", "volcanic islands",
@@ -256,6 +256,14 @@ def command(argv, extra):
 
 
 # ---------------------------------------------------------------- the one measured request
+def _lines(r):
+    """Every line of an answer, and how long it was waited for. A line that was there already takes some millionths of a second, which is this
+    computer's own work and counts as nothing: a slow computer must find the same pieces as a fast one."""
+    while True:
+        a = time.perf_counter(); raw = r.readline(); w = time.perf_counter() - a
+        if not raw: return
+        yield raw, w if w > 1e-4 else 0
+
 class Client:
     def __init__(self, url, model, extra):
         self.url, self.model, self.extra = url.rstrip("/"), model, extra
@@ -265,10 +273,10 @@ class Client:
                 "stream": True, "stream_options": {"include_usage": True}, "seed": seed}
         body.update(self.extra)
         req = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; gaps = []; text = []; vis = []; finish = None; rkey = None
+        t0 = time.perf_counter(); first = last = None; usage = timings = None; events = 0; gaps = []; text = []; vis = []; finish = None; rkey = None; burst = most = 0; idle = 0
         with urllib.request.urlopen(req, timeout=3600) as r:
-            for raw in r:
-                line = raw.decode("utf-8", "replace").strip()
+            for raw, waited in _lines(r):
+                line = raw.decode("utf-8", "replace").strip(); idle += waited
                 if not line.startswith("data:") or line == "data: [DONE]": continue
                 ev = json.loads(line[5:])
                 usage = ev.get("usage") or usage; timings = ev.get("timings") or timings
@@ -280,13 +288,15 @@ class Client:
                         now = time.perf_counter()
                         if last is not None: gaps.append(now - last)
                         first = first if first is not None else now; last = now; events += 1; text.append(rc + c); vis.append(c)
+                        if idle > .001: idle = 0; burst = 0                      # what came at one moment: one step of the server, or a piece that something on the way had collected
+                        burst += 1; most = max(most, burst)
         u = usage or {}
         cached = (timings or {}).get("cache_n")
         if cached is None: cached = (u.get("prompt_tokens_details") or {}).get("cached_tokens")
         return {"prompt_tokens": u.get("prompt_tokens"), "completion_tokens": u.get("completion_tokens"), "cached": cached,
                 "_usage_seen": usage is not None, "_cache_seen": cached is not None, "_rkey": rkey,
                 "t0": t0, "first": first, "last": last, "ttft_ms": None if first is None else round((first - t0) * 1000, 2),
-                "decode_s": None if first is None else last - first, "events": events, "finish": finish,
+                "decode_s": None if first is None else last - first, "events": events, "max_burst": most, "finish": finish,
                 "gap_p50_ms": round(quant(gaps, .5) * 1000, 2) if gaps else None, "gap_p99_ms": round(quant(gaps, .99) * 1000, 2) if gaps else None,
                 "server": {k: (timings or {}).get(k) for k in ("prompt_per_second", "predicted_per_second")} if timings else None,
                 "_text": "".join(text), "_visible": "".join(vis)}
@@ -1135,6 +1145,10 @@ class Run:
                 add(rule, "void" if rl / rs > 1.25 or late > 0.2 else "ok", f"{rl:.1f} tok/s over {gen} tokens, {rs:.1f} over {short}; the long request's first token came {late * 100:.0f} % of its decode time later")
             else: add(rule, "weakened", "the model stopped early on the test requests, so the two lengths could not be compared")
         except Exception as e: add(rule, "weakened", f"the check did not run: {e}"[:160])
+        # 1b. text that reaches the client in large pieces, collected by something on the way. Nobody can tell when it was written, and the first piece hides the start.
+        big = med([clump(r) for r in self.rows if r.get("kind") == "decode" and not r["flag"] and r["events"]])
+        if big is not None: add("an answer arrives as it is written", "void" if big > .2 else "weakened" if big > .06 else "ok",
+                                f"{big * 100:.0f} % of an answer came at one moment" if big else "no more than 32 tokens came at one moment")
         # 2. tokens counted twice. The answer is sent back as a prompt; the server's own count of it must be near what it reported generating.
         rule = "generated tokens are counted as the server counts a prompt"
         try:
@@ -1258,12 +1272,10 @@ class Run:
             ts = [threading.Thread(target=one, args=(i,)) for i in range(c)]; [t.start() for t in ts]; [t.join() for t in ts]
             good = [r for r in rows if r.get("first") is not None]
             if not good: out.append({"c": c, "error": "no stream produced tokens"}); break
-            t0, t1 = min(r["first"] for r in good), max(r["last"] for r in good); min_last = min(r["last"] for r in good)
-            per = [(r["completion_tokens"] - 1) / r["decode_s"] for r in good if r["decode_s"] and (r["completion_tokens"] or 0) > 1]
-            row = {"c": c, "aggregate_tok_s": round(sum(r["completion_tokens"] or 0 for r in good) / (t1 - t0), 1),
-                   "per_user_tok_s": round(med(per), 1) if per else None, "ttft_p50_ms": round(med([r["ttft_ms"] for r in good]), 1),
-                   "ttft_p99_ms": round(quant([r["ttft_ms"] for r in good], .99), 1), "overlapping": sum(r["first"] < min_last for r in good),
-                   "errors": c - len(good), "degenerate": sum(degenerate(r["_text"]) for r in good)}
+            t0, t1 = min(r["first"] for r in good), max(r["last"] for r in good); sent = min(r["first"] - r["ttft_ms"] / 1000 for r in good)
+            streams = [[round((r["first"] - sent) * 1000, 2), round((r["last"] - sent) * 1000, 2), r["completion_tokens"] or 0, round(r["ttft_ms"], 2)] for r in good]
+            row = {"c": c, **users_row(streams), "errors": c - len(good), "degenerate": sum(degenerate(r["_text"]) for r in good), "streams": streams}
+            if row["aggregate_tok_s"] is None: out.append({"c": c, "error": "no time could be measured"}); break
             if self.sampler:
                 w = self.sampler.window(t0, t1)
                 if w: row["gpu"] = w; row["tok_per_joule"] = round(row["aggregate_tok_s"] / w["power_w"], 4) if w["power_w"] else None
@@ -1426,6 +1438,18 @@ class Run:
 
 
 # ---------------------------------------------------------------- derived tasks, label, hash
+def clump(r):
+    """The share of an answer that came at one moment (within 1 ms). Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several."""
+    return r["max_burst"] / r["events"] if r["max_burst"] * (r["completion_tokens"] or 0) / r["events"] > 32 else 0
+
+def users_row(streams):
+    """What the streams of one level of the concurrency curve come to. A stream is [its first token, its last token, how many tokens, its wait for the first
+    token]; the times are ms, the first two after the level's first request. The receipt keeps them, so that verify can work the level out again."""
+    t0, t1, end = min(s[0] for s in streams), max(s[1] for s in streams), min(s[1] for s in streams); wait = [s[3] for s in streams]
+    per = [(s[2] - 1) / (s[1] - s[0]) * 1000 for s in streams if s[1] > s[0] and s[2] > 1]
+    return {"aggregate_tok_s": round(sum(s[2] for s in streams) / (t1 - t0) * 1000, 1) if t1 > t0 else None, "per_user_tok_s": round(med(per), 1) if per else None,
+            "ttft_p50_ms": round(med(wait), 1), "ttft_p99_ms": round(quant(wait, .99), 1), "overlapping": sum(s[0] < end for s in streams)}
+
 def cell(rec, cid): return next((c for c in rec["cells"] if c["id"] == cid), None)
 
 def decode_at(rec, depth):
@@ -1543,8 +1567,13 @@ def verify(path):
     for c in rec["cells"]:
         use = [r for r in rec["rows"] if r["cell"] == c["id"] and not r["flag"]]
         m = med([r.get(c["metric"]) for r in use])
-        if (m is None) != (c["median"] is None) or (m is not None and abs(round(m, 2) - c["median"]) > 0.01):
+        if (m is None) != (c["median"] is None) or (m is not None and abs(m - c["median"]) > 0.006):   # not rounded first: of 510.155 the browser makes 510.16 and Python 510.15
             print(f"MISMATCH {c['id']}: stored {c['median']} recomputed {m}"); ok = False
+    for r in rec.get("concurrency") or []:                                   # several users: from the streams, which receipts carry since release 0.2.2
+        if not r.get("streams"): continue
+        again = dict(users_row(r["streams"]), errors=r["c"] - len(r["streams"]))
+        off = [k_ for k_, v in again.items() if (v is None) != (r.get(k_) is None) or (v is not None and abs(v - r[k_]) > 0.11)]   # the browser rounds halves up, Python to the even neighbor
+        if off: print(f"MISMATCH {r['c']} users: " + ", ".join(f"{k_} stored {r.get(k_)} recomputed {again[k_]}" for k_ in off)); ok = False
     rl = rec.get("roofline") or {}
     if rl.get("checked"):                                                     # re-grade the ceiling from the receipt's own hardware + weights
         again = roofline(rec, rl["bandwidth_gbs"] if rl["bandwidth_source"] == "--bandwidth-gbs" else None, rl.get("speculation_declared", False))

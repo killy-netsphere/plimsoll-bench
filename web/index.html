@@ -39,6 +39,9 @@
   #shut{max-width:760px;margin:22px auto 0;color:var(--gold);font-size:18px;line-height:1.5;text-wrap:balance}#shut a{color:var(--ink);border-bottom:1px solid var(--gold)}
   .f{display:block;border:1px solid var(--edge);border-radius:16px;background:var(--box);padding:13px 20px 12px;cursor:text}.f:focus-within{border-color:var(--gold)}.f>span{display:block;color:var(--dim);font-size:16px;line-height:1.3}
   .f input{width:100%;background:none;border:0;outline:0;padding:5px 0 3px;color:var(--ink);font:400 21px/1.3 var(--sans)}.f input::placeholder{color:var(--low)}
+  /* how many ask at once, and what this browser can do with the address as it stands */
+  .who{display:flex;justify-content:center;margin-top:20px}.who>span{display:flex;border:1px solid var(--line);border-radius:40px;padding:4px}.who label{position:relative;border-radius:30px;padding:8px 24px 9px;font-size:17px;line-height:1.2;color:var(--dim);cursor:pointer}.who label:hover{color:var(--ink)}.who input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.who label:has(:checked){background:#1d150c;color:var(--gold);box-shadow:inset 0 0 0 1px rgba(240,185,74,.5)}.who label:has(:focus-visible){outline:2px solid var(--gold);outline-offset:3px}
+  #whosay,#far{max-width:760px;margin:14px auto 0;color:var(--dim);font-size:17.5px;line-height:1.5;text-wrap:balance}#far{margin-top:22px}#farsay{color:var(--gold)}.cmd{display:flex;gap:20px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:14px;background:var(--box);padding:13px 20px 14px;margin:14px 0;text-align:left}.cmd code{font-size:16px}.cmd button{flex:none;font:400 17px/1.5 var(--sans);color:var(--gold);background:none;border:0;padding:0;cursor:pointer}
   .fold{max-width:940px;margin:16px auto 0;text-align:left}.fold summary{cursor:pointer;list-style:none;color:var(--dim);font-size:17px;text-align:center;border-radius:20px}.fold summary::-webkit-details-marker{display:none}.fold summary:before{content:"+";color:var(--gold);font-size:20px;line-height:1;margin-right:10px}.fold[open] summary:before{content:"\2212"}
   .set{border:1px solid var(--line);border-radius:20px;background:var(--box);margin-top:18px;padding:28px 30px 30px;display:grid;gap:26px}.set h3{font-size:24px;letter-spacing:-.01em}.set p,.set .tick{color:var(--dim);font-size:16.5px;line-height:1.5}.set h3+p{margin-top:6px}
   .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}.opt{position:relative;display:block;border:1px solid var(--line);border-radius:14px;padding:14px 16px 15px 44px;cursor:pointer}.opt:has(input:checked){border-color:var(--gold);background:#15100a}.opt input{position:absolute;left:16px;top:20px;margin:0;accent-color:var(--gold)}.opt b{font-weight:400;font-size:18.5px}.opt small{display:block;color:var(--dim);font-size:15.5px;line-height:1.42;margin-top:3px}
@@ -63,6 +66,7 @@
   #labelrow{display:flex;gap:18px;align-items:flex-start;max-width:940px;margin:34px auto 0;border:1px solid var(--line);border-radius:16px;background:var(--box);padding:18px 22px;text-align:left}#label{flex:1;font:400 16px/1.6 var(--mono);font-variant-ligatures:none;overflow-wrap:anywhere}#cpl{flex:none;font:400 17px/1.5 var(--sans);color:var(--gold);background:none;border:0;padding:0;cursor:pointer}
   .res{display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);gap:56px;margin-top:52px;text-align:left;align-items:start}#cardwrap{position:relative;aspect-ratio:4/5;overflow:hidden;border:1px solid var(--line);border-radius:20px}#card{width:1080px;height:1350px;transform-origin:0 0}
   table{border-collapse:collapse;width:100%;font-size:16.5px;line-height:1.35}th{font-weight:400;color:var(--low);font-size:15px;text-align:right;padding:0 0 10px 12px}td{border-top:1px solid var(--line);padding:10px 0 10px 12px;text-align:right;vertical-align:top;color:var(--dim)}td:first-child,th:first-child{text-align:left;padding-left:0;color:var(--ink)}th:first-child{color:var(--low)}td b{font:600 20px/1.2 var(--num);color:var(--ink)}td:nth-child(2),td:nth-child(3){white-space:nowrap}td small{display:block;font-size:13.5px;color:var(--low)}td .flag{display:block;color:var(--hot);font-size:14px}
+  .tabs2>*+*{margin-top:44px}.tabs2 h3{font-size:28px;margin-bottom:16px}#manysay{color:var(--dim);font-size:16.5px;line-height:1.5;margin-top:14px;text-wrap:pretty}#many td{white-space:nowrap}
   #logfold{margin-top:40px}#log{margin-top:14px;height:260px;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--box);padding:14px 16px;font:400 13.5px/1.55 var(--mono);font-variant-ligatures:none;color:var(--dim);white-space:pre-wrap;overflow-wrap:anywhere}#log:empty:before{content:"What the test does appears here, line by line.";color:var(--low)}
   /* before you start, and where to go next */
   .tips{padding-top:110px}.tips h2{font-size:56px;text-align:center}.tips>div{display:grid;grid-template-columns:1fr 1fr;gap:40px 64px;margin:46px auto 0;max-width:1040px}.tips>div>div{border-top:1px solid var(--line);padding-top:22px}.tips b{display:block;font:400 27px/1.2 var(--serif);letter-spacing:-.01em}.tips p{color:var(--dim);font-size:18px;margin-top:9px;text-wrap:pretty}.tips p a{color:var(--ink);border-bottom:1px solid rgba(240,185,74,.55)}
@@ -71,11 +75,11 @@
   @media (max-width:1180px){
     .top{padding:20px 22px}.wm{font-size:13px}button.menu{display:block}.top nav{display:none;position:absolute;top:58px;right:16px;min-width:190px;flex-direction:column;gap:0;background:#15110b;border:1px solid var(--line);border-radius:14px;padding:8px 0;box-shadow:0 20px 60px #000}.top nav a{padding:11px 22px;font-size:18px}.top nav a.in{display:block;padding:9px 22px 9px 42px;font-size:16.5px}.top.shown nav{display:flex}
     .tabs{top:64px}.tabs a{padding:7px 14px 8px;font-size:15.5px}main{max-width:580px;padding:138px 22px 0}h1{font-size:50px}.line{font-size:17.5px;margin-top:16px}
-    .ask{grid-template-columns:minmax(0,1fr);gap:11px;margin-top:28px}.f{padding:11px 17px 9px}.f>span{font-size:15px}.f input{font-size:18px}.fold{margin-top:16px}.fold summary{font-size:16px}.set{padding:22px 18px 24px;gap:22px}.set p,.set .tick{font-size:15.5px}.opts{grid-template-columns:minmax(0,1fr)}
+    .ask{grid-template-columns:minmax(0,1fr);gap:11px;margin-top:28px}.f{padding:11px 17px 9px}.f>span{font-size:15px}.f input{font-size:18px}.fold{margin-top:16px}.fold summary{font-size:16px}.who{margin-top:16px}.who label{font-size:15.5px;padding:8px 17px 9px}#whosay,#far{font-size:16px}.cmd{flex-direction:column;align-items:flex-start;gap:8px;padding:13px 16px}.cmd code{font-size:14px}.cmd button{font-size:16px}.set{padding:22px 18px 24px;gap:22px}.set p,.set .tick{font-size:15.5px}.opts{grid-template-columns:minmax(0,1fr)}
     #stage{grid-template-columns:1fr 1fr;column-gap:24px;margin-top:22px}.dial{grid-column:1/-1;grid-row:auto;width:min(330px,100%);margin:0 auto}#dial{width:100%;height:auto;aspect-ratio:1}.num{height:auto;aspect-ratio:1}#go{width:178px;height:178px;font-size:42px}#go small{font-size:15px}#bigNum{font-size:68px}#bigNum.long{font-size:48px}#bigUnit{font-size:14.5px;max-width:120px}.done #go{font-size:17px}
     .say{order:1;margin-top:8px}#phase{font-size:27px}#status{font-size:15px}#status.bad{font-size:17px}#est{font-size:16px}#ticker{font-size:15px;line-height:23px;height:69px}.counts{grid-template-columns:minmax(0,1fr);gap:16px;font-size:15px}.counts>div{flex-direction:column;gap:7px}#cellgrid i{width:2.4px;height:14px}
     .sm{order:2;grid-row:auto;grid-column:1/-1;margin-top:34px}.sm h3{font-size:25px}.sm p{font-size:14.5px}.sm canvas{height:168px}.key{order:0;font-size:14.5px;margin-top:12px}
-    #out{padding-top:60px;scroll-margin-top:0}#out h2{font-size:42px}#why{font-size:17px;margin-top:12px}.btn{font-size:16.5px;padding:12px 21px 13px}.bts{gap:10px;margin-top:22px}#labelrow{padding:14px 16px;gap:12px;margin-top:24px;flex-direction:column}#label{font-size:14px}.res{grid-template-columns:minmax(0,1fr);gap:36px;margin-top:32px}table{font-size:15px}td b{font-size:18px}td:nth-child(3){white-space:normal}th,td{padding-left:7px}td b{display:block}
+    #out{padding-top:60px;scroll-margin-top:0}#out h2{font-size:42px}#why{font-size:17px;margin-top:12px}.btn{font-size:16.5px;padding:12px 21px 13px}.bts{gap:10px;margin-top:22px}#labelrow{padding:14px 16px;gap:12px;margin-top:24px;flex-direction:column}#label{font-size:14px}.res{grid-template-columns:minmax(0,1fr);gap:36px;margin-top:32px}table{font-size:15px}td b{font-size:18px}td:nth-child(3){white-space:normal}th,td{padding-left:7px}td b{display:block}#many td b{display:inline}#many .flag{white-space:normal}
     .tips{padding-top:74px}.tips h2{font-size:38px}.tips>div{grid-template-columns:minmax(0,1fr);gap:26px;margin-top:28px}.tips>div>div{padding-top:18px}.tips b{font-size:23px}.tips p{font-size:16.5px}.more{margin-top:60px;padding-bottom:44px}.more a{font-size:23px;flex-direction:column;gap:5px;padding:19px 0}.more span{font-size:15.5px;text-align:left}.ft{max-width:580px;padding:0 22px 44px;font-size:14px}
   }
 </style>
@@ -89,7 +93,10 @@
   <label class="f"><span>The address of your server</span><input id="url" value="http://127.0.0.1:8080" spellcheck="false" autocomplete="off" autocapitalize="off" inputmode="url"></label>
   <label class="f"><span>Your graphics card, in your own words</span><input id="hw" placeholder="RTX 5070, stock, drives the display" autocomplete="off"></label>
 </div>
-<p id="shut" hidden>Safari does not let this page reach a server without https, not even one on your own computer. Open the page in Chrome, Edge or Firefox, or use <a href="https://plimsollbench.com/about/#browser">the copy in the download</a>, which works in Safari too.</p>
+<div class="who" role="radiogroup" aria-label="How many users at once"><span><label><input type="radio" name="users" value="1" checked>One user</label><label><input type="radio" name="users" value="32">Up to 32 at once</label></span></div>
+<p id="whosay" hidden>After the usual test it asks with 2, 4, 8, 16 and 32 users at once, and checks that the answers stay right.</p>
+<div id="far" hidden><p id="farsay"></p><div class="cmd"><code id="tunnel"></code><button id="cpt" type="button">Copy</button></div><p>Leave it running, and enter <code id="there"></code> above. <span id="ownsay"></span></p></div>
+<p id="shut" hidden>Safari does not let this page reach a server without https, not even one on your own computer. Open the page in Chrome, Edge or Firefox, or use <a href="https://plimsollbench.com/about/#where">the copy in the download</a>. Version 0.2.1 of it worked in Safari.</p>
 <details class="fold" id="setfold"><summary>Settings: <span id="setsay">the standard ones</span></summary><div class="set">
   <label class="f"><span>Model</span><input id="model" placeholder="the first one your server offers" spellcheck="false" autocomplete="off" autocapitalize="off"></label>
   <div><h3>Sampling</h3><p>If you are unsure, leave it as it is.</p>
@@ -119,25 +126,39 @@
 <section id="out" hidden><h2 id="verdict">Your receipt is ready</h2><p id="why"></p>
   <div class="bts"><button class="btn pri" id="dlr" type="button" disabled>Download the receipt</button><button class="btn" id="dlc" type="button" disabled>Download the card</button></div>
   <div id="labelrow"><div id="label"></div><button id="cpl" type="button">Copy</button></div>
-  <div class="res"><div id="cardwrap"><div id="card"></div></div><table id="cells"><thead><tr><th>Measured</th><th>Median</th><th>Middle half</th><th>Count</th></tr></thead><tbody></tbody></table></div></section>
+  <div class="res"><div id="cardwrap"><div id="card"></div></div><div class="tabs2"><table id="cells"><thead><tr><th>Measured</th><th>Median</th><th>Middle half</th><th>Count</th></tr></thead><tbody></tbody></table>
+  <div id="manybox" hidden><h3>Several users at once</h3><table id="many"><thead><tr><th>Users</th><th>All together</th><th>Each one</th><th>First word after</th></tr></thead><tbody></tbody></table><p id="manysay"></p></div></div></div></section>
 <details class="fold" id="logfold" hidden><summary>The log</summary><div id="log"></div></details>
 
 <section class="tips"><h2>Before you press Run</h2><div>
   <div><b>Start your server</b><p>For example <code>llama-server <span>-m model.gguf</span> <span>-c 81920</span> <span>--port 8080</span></code>. Some others need <a href="https://plimsollbench.com/about/#browser">a setting first</a>.</p></div>
-  <div><b>Say yes to the browser</b><p>It may ask whether this page can reach apps on this device or your network. That is how it reaches your server.</p></div>
-  <div><b>Leave the tab open</b><p>You can switch to another tab or shrink the window. The clock runs in the background and notices when something held it up.</p></div>
+  <div><b>Say yes to the browser</b><p>It may ask whether this page can reach apps on this device or devices in your network. That is how it reaches your server.</p></div>
+  <div><b>Leave the tab open</b><p>You can switch to another tab or shrink the window. The clock runs in the background and notices when something held it up. On a busy computer such a run can come out void.</p></div>
+  <div><b>Several users at once?</b><p>llama.cpp answers four at a time unless you start it with <code><span>-np 32</span> <span>-kvu</span></code>. vLLM and SGLang take many as they are.</p></div>
+  <div><b>A server on another computer?</b><p><span id="reach">Chrome and Edge reach it from here, once you allow it. Firefox and Safari do not.</span> With several users it stops at 8 there, or at 4. <a href="https://plimsollbench.com/about/#where">What you can do</a>.</p></div>
   <div><b>One card for screen and model?</b><p>Then put another tab in front. With this page in view our RTX 5070 read 1K tokens about a quarter slower.</p></div>
 </div></section>
-<nav class="more" aria-label="More"><a href="https://plimsollbench.com/about/#cli">The program<span>several users at once, power, and it reads your hardware</span></a><a href="https://plimsollbench.com/baseline/">How fast is your card?<span>our numbers for eight cards</span></a><a href="https://plimsollbench.com/verify/">Check a receipt<span>yours or anyone's</span></a><a href="https://plimsollbench.com/spec/">Every rule<span>version 0.2, a draft</span></a></nav>
+<nav class="more" aria-label="More"><a href="https://plimsollbench.com/about/#cli">The program<span>power, up to 64 users, and it reads your hardware</span></a><a href="https://plimsollbench.com/baseline/">How fast is your card?<span>our numbers for eight cards</span></a><a href="https://plimsollbench.com/verify/">Check a receipt<span>yours or anyone's</span></a><a href="https://plimsollbench.com/spec/">Every rule<span>version 0.2, a draft</span></a></nav>
 </main>
-<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.1</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
-<script src="../card/card.js"></script>
+<footer class="ft"><span>Plimsoll Bench, made by <a href="https://netsphere.com.ai/">NetSphere</a></span><span id="ver">Runner v0.2.2</span><span><a href="https://github.com/killy-netsphere/plimsoll-bench">GitHub</a></span><span>© 2026 NetSphere LLC</span></footer>
+<script src="../card/card.js"></script><script src="worker.js"></script>
 <script>
 "use strict";
-const SPEC = "0.2", RELEASE = "0.2.1", $ = id => document.getElementById(id);
+const SPEC = "0.2", RELEASE = "0.2.2", $ = id => document.getElementById(id);
 // [tokens the card really read, null or "cached"] for one cold-prompt request: the CLI's cold_read, same rule (SPEC 2)
 // Safari counts http://127.0.0.1 and http://localhost as mixed content on an https page and never sends the request (bugs.webkit.org 171934, open since 2017; seen in Safari 26.3 on 30 December 2026)
 const SHUT = location.protocol === "https:" && /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR|Android/.test(navigator.userAgent);
+// A browser opens six connections to one address and lets every further request wait. Each name that ends in .localhost is this computer too (RFC 6761), and the browser counts the six for
+// each name on its own. So a server on this computer gets 32 requests at the same moment over six names, with nothing in between. A server elsewhere has one more address at most (others below)
+const PER = 6, LEVELS = [1, 2, 4, 8, 16, 32], WEB = location.protocol === "https:", FOX = /Firefox\//.test(navigator.userAgent);
+// (0.0.0.0 is what a server prints when it listens on every address of its computer. As an address to call it means this one)
+const address = () => { const t = $("url").value.trim().replace(/\/+$/, ""); return (!t || /^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : "http://" + t).replace(/^(https?:\/\/)0\.0\.0\.0(?=[:/]|$)/i, "$1127.0.0.1"); };
+const isHere = url => { try { return /^(127(\.\d+){3}|\[::1\]|(.+\.)?localhost)$/.test(new URL(url).hostname); } catch (e) { return false; } };
+// further addresses of the same server. On this computer five more names. Elsewhere a second spelling: a number address written the IPv6 way (::ffff:192.168.1.5), a name with a dot at its end
+const others = url => { const u = new URL(url), h = u.hostname, to = x => { u.hostname = x; return u.href.replace(/\/+$/, ""); }; if (u.protocol !== "http:") return [];
+  return isHere(url) ? [1, 2, 3, 4, 5].map(k => to(`plimsoll-${k}.localhost`)) : /^\d+(\.\d+){3}$/.test(h) ? [to(`[::ffff:${h}]`)] : /[\]:]|\.$/.test(h) ? [] : [to(h + ".")]; };
+// what fetch needs to know before a page with https may reach a server without it elsewhere in the network. Chrome and Edge then ask the visitor. Firefox and Safari never allow it
+const netOf = url => WEB && /^http:/i.test(url) && !isHere(url) ? { targetAddressSpace: "local" } : {};
 const FREE_REUSE = 64;
 const coldRead = (sent, reused, opening) => { const c = reused || 0; return [sent == null ? null : Math.max(0, sent - c), c <= Math.max(FREE_REUSE, opening) ? null : "cached"]; };
 // pass | altered | declined | unfinished | wrong for one "repeat exactly" item: the CLI's echo_verdict, same rule (SPEC 5)
@@ -161,17 +182,21 @@ function cellWords(id) { let m;
   if ((m = /^cached_(\d+)k_on_(\d+)k$/.exec(id))) return `Reading ${m[1]}K new after ${m[2]}K it knows`;
   if ((m = /^decode_([a-z]+)_(\d+)k?$/.exec(id))) return `Writing${KIND[m[1]] || ""}` + (m[2] === "0" ? KIND[m[1]] ? "" : " with nothing in front" : ` with ${m[2]}K tokens in front`);
   return id; }
-const STEP = [[/^reading the server/, "Asking the server what it runs"], [/^warmup/, "Warming up"], [/^calibrating/, "Learning how it counts tokens"], [/^canary (\d+)\/(\d+) \(/, "One answer was wrong. New question $1 of $2"], [/^canary (\d+)\/(\d+)/, "Question $1 of $2"],
+const STEP = [[/^reading the server/, "Asking the server what it runs"], [/^users 1 /, "One user, to compare with"], [/^users (\d+) /, "$1 users at once"], [/^strings at once/, "Are the answers still right with several at once?"], [/^warmup/, "Warming up"], [/^calibrating/, "Learning how it counts tokens"], [/^canary (\d+)\/(\d+) \(/, "One answer was wrong. New question $1 of $2"], [/^canary (\d+)\/(\d+)/, "Question $1 of $2"],
   [/^fidelity probe (\d+)\/(\d+)/, "Comparing its words with the original, $1 of $2"], [/^integrity/, "Checking the server's own numbers"], [/^done/, "Your receipt is ready"]];
-const small = s => { const m = /^\w+ · rep (\d+)\/(\d+)(.*)$/.exec(s); return m ? `Round ${m[1]} of ${m[2]}${m[3]}` : s; };   // the line under it: which of the five, and the time left
+const small = s => { const m = /^\w+ · rep (\d+)\/(\d+)(.*)$/.exec(s); const u = /^users \d+ · level (\d+)\/(\d+)/.exec(s); return m ? `Round ${m[1]} of ${m[2]}${m[3]}` : u ? `Step ${u[1]} of ${u[2]}` : /^strings at once/.test(s) ? "The last check" : s; };   // the line under it: which of the five, and the time left
 const inWords = s => { const m = /^(\w+) · rep /.exec(s); if (m) return cellWords(m[1]); for (const [r, w] of STEP) { const q = r.exec(s); if (q) return w.replace(/\$(\d)/g, (_, i) => q[i]); } return s; };
-const status = (s, bad) => { $("status").textContent = small(s); $("status").className = bad ? "bad" : ""; $("phase").textContent = !bad ? inWords(s) : /^VOID/.test(s) ? "This run is void" : "That did not work"; if (/left$/.test(s)) $("est").className = "gone"; };
+const status = (s, bad) => { $("status").textContent = small(s); $("status").className = bad ? "bad" : ""; $("phase").textContent = !bad ? inWords(s) : /^VOID/.test(s) ? "This run is void" : "That did not work"; if (/ left/.test(s)) $("est").className = "gone"; };
 const look = s => { for (const c of ["run", "done"]) document.body.classList.toggle(c, c === s); $("gow").textContent = s === "done" ? "Run again" : "Run"; $("see").hidden = s !== "done"; $("logfold").hidden = s === "idle" && !$("log").textContent; };   // idle, run or done
 
 // ---- shared definitions with plimsoll.py (python's med averages the two middles; quant is linear interpolation)
 const med = v => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
 const quant = (v, q) => { v = v.filter(x => x != null).sort((a, b) => a - b); if (!v.length) return null; const k = (v.length - 1) * q, f = Math.floor(k), c = Math.min(f + 1, v.length - 1); return v[f] + (v[c] - v[f]) * (k - f); };
-const r2 = x => x == null ? null : Math.round(x * 100) / 100;
+const r2 = x => x == null ? null : Math.round(x * 100) / 100, r1 = x => x == null ? null : Math.round(x * 10) / 10;
+// what the streams of one level come to: users_row in plimsoll.py, same rule. A stream is [its first token, its last token, how many tokens, its wait for the first token]; the times are ms, the first two after the level's first request
+const usersRow = L => { const from = Math.min(...L.map(s => s[0])), to = Math.max(...L.map(s => s[1])), end = Math.min(...L.map(s => s[1])), wait = L.map(s => s[3]);
+  return { aggregate_tok_s: to > from ? r1(L.reduce((n, s) => n + s[2], 0) / (to - from) * 1000) : null, per_user_tok_s: r1(med(L.filter(s => s[1] > s[0] && s[2] > 1).map(s => (s[2] - 1) / (s[1] - s[0]) * 1000))),
+    ttft_p50_ms: r1(med(wait)), ttft_p99_ms: r1(quant(wait, .99)), overlapping: L.filter(s => s[0] < end).length }; };
 const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = s => { let c = 0xFFFFFFFF; for (const b of new TextEncoder().encode(s)) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -237,11 +262,18 @@ function mask(o, host) {
   return o;
 }
 const hostOf = url => ((/^[a-z][a-z0-9+.-]*:\/\/(?:[^\/]*@)?(\[[^\]]*\]|[^:\/?#]*)/i.exec(url) || [])[1] || "").replace(/^\[|\]$/g, "");   // as it was typed: new URL() would change its spelling
-const FORM = ["url", "model", "hw", "think", "extra"];
-function saveForm() { try { const o = { preset: presetOf() }; for (const k of FORM) o[k] = $(k).value; localStorage.setItem("plimsoll-form", JSON.stringify(o)); } catch (e) {} }
+const FORM = ["url", "model", "hw", "think", "extra"], upToOf = () => +document.querySelector("input[name=users]:checked").value;
+function saveForm() { try { const o = { preset: presetOf(), users: upToOf() }; for (const k of FORM) o[k] = $(k).value; localStorage.setItem("plimsoll-form", JSON.stringify(o)); } catch (e) {} }
 function loadForm() { try { const o = JSON.parse(localStorage.getItem("plimsoll-form") || "null"); if (!o) return;
   for (const k of FORM) if (o[k] != null) $(k).value = o[k];
-  const r = document.querySelector(`input[name=preset][value="${o.preset}"]`); if (r) r.checked = true; } catch (e) {} }
+  for (const [k, v] of [["preset", o.preset], ["users", o.users]]) { const r = document.querySelector(`input[name=${k}][value="${v}"]`); if (r) r.checked = true; } } catch (e) {} }
+// what this browser can do with the address as it stands: said before the run, not after it. The line makes a server elsewhere one of this computer's own, for every browser and for all 32
+function place() {
+  const url = address(), far = /^http:/i.test(url) && !isHere(url) && !SHUT, many = upToOf() > 1, no = far && WEB && FOX; let u = null; try { u = new URL(url); } catch (e) {}
+  $("whosay").hidden = !many; $("far").hidden = !u || !(no || (far && many)); if ($("far").hidden) return;
+  const port = +u.port || 80, mine = port < 1024 ? 8080 : port;
+  $("farsay").textContent = no ? "Firefox does not let this page reach a server on another computer. Chrome and Edge do, once you allow it. Or bring the server to this computer with one line, typed in a terminal here:" : "A browser gets only a few requests at once through to a server on another computer, so this page stops at 8 users there, or at 4. One line, typed in a terminal here, brings the server to this computer:";
+  $("tunnel").textContent = `ssh -N -L ${mine}:127.0.0.1:${port} you@${u.hostname.replace(/^\[|\]$/g, "")}`; $("cpt").textContent = "Copy"; $("there").textContent = `http://127.0.0.1:${mine}`; $("ownsay").textContent = "If the server runs on this computer anyway, that address alone is enough."; }
 
 // ---- the stage: one ring for the last second of writing, and two small curves as they are measured.
 // The page usually shares the GPU being measured, so it asks as little of it as it can (SPEC 7): software canvases (willReadFrequently keeps them off the GPU), a timer instead of
@@ -250,7 +282,7 @@ function loadForm() { try { const o = JSON.parse(localStorage.getItem("plimsoll-
 const FRAME_MS = 100;
 const V = (() => {
   const TAU = Math.PI * 2, C = { ink: "#F7F0DF", dim: "#B3A88F", line: "#2B2720", gold: "#F0B94A", quiet: "#2E2315", pale: "#D9CDB3", hot: "#FF6A48" };
-  const S = { on: true, kind: null, target: 0, gen: 0, t0: 0, first: null, stop: null, ttftExp: 0, ev: [], text: "", pr: null, live: null, wel: 0, wgen: 0, dec: [], pre: [],
+  const S = { on: true, kind: null, target: 0, gen: 0, t0: 0, first: null, stop: null, ttftExp: 0, ev: [], text: "", pr: null, live: null, wel: 0, wgen: 0, dec: [], pre: [], unit: 1, rest: 0, users: null, all: [], each: [],
     plan: { dec: [0, 16384, 32768, 65536], pre: [1024, 4096, 16384, 32768, 65536] }, raf: 0, cells: {}, last: null }, bases = {};
   const dpr = () => Math.min(2, window.devicePixelRatio || 1), soft = c => c.getContext("2d", { willReadFrequently: true });
   function cv(id) { const c = $(id), W = c.clientWidth, H = c.clientHeight, d = dpr(), w = Math.max(1, Math.round(W * d)), h = Math.max(1, Math.round(H * d));
@@ -272,19 +304,21 @@ const V = (() => {
       if (S.ttftExp > 0) { g.strokeStyle = C.pale; g.lineWidth = width(a, 120); rays(g, c, a, turn(120, 0, Math.floor(120 * Math.min(.97, (now - S.t0) / S.ttftExp))), full * .8); } return; }
     if (S.first == null) return;       // writing: once around is one second, a ray is a token at the time it arrived, and it fades until its place comes round again
     const t = S.stop ?? now, age = [[], [], [], [], []]; for (let i = S.ev.length - 1; i >= 0; i--) { const o = t - S.ev[i]; if (o >= 1000) break; age[Math.max(0, Math.min(4, Math.floor(o / 200)))].push(-TAU / 4 + TAU * (((S.ev[i] - S.first) / 1000) % 1)); }
-    g.lineWidth = width(a, Math.max(24, S.live || 60)); g.strokeStyle = C.gold; for (let k = 4; k >= 0; k--) { g.globalAlpha = 1 - k * .17; rays(g, c, a, age[k], full); } g.globalAlpha = 1; }
-  function chart(id, pts, plan, col) {
-    const [g, w, h] = cv(id), T = 32, foot = h - 27, cw = w / plan.length, near = plan.map(d => pts.filter(p => Math.abs(p[0] - d) <= .2 * d + 300).map(p => p[1])), top = Math.max(1, ...near.map(L => med(L) || 0)), y = v => foot - (foot - T) * v / top;
+    g.lineWidth = width(a, Math.max(24, (S.live || 60) / S.unit)); g.strokeStyle = C.gold; for (let k = 4; k >= 0; k--) { g.globalAlpha = 1 - k * .17; rays(g, c, a, age[k], full); } g.globalAlpha = 1; }
+  function chart(id, pts, plan, col, users) {   // users: the plan counts people, not tokens in front
+    const [g, w, h] = cv(id), T = 32, foot = h - 27, cw = w / plan.length, near = plan.map(d => pts.filter(p => Math.abs(p[0] - d) <= (users ? 0 : .2 * d + 300)).map(p => p[1])), top = Math.max(1, ...near.map(L => med(L) || 0)), y = v => foot - (foot - T) * v / top;
     g.textAlign = "center"; g.lineCap = "round"; g.strokeStyle = C.line; g.lineWidth = 1; g.beginPath(); g.moveTo(0, foot + .5); g.lineTo(w, foot + .5); g.stroke();
-    plan.forEach((d, i) => { const x = cw * (i + .5), L = near[i], v = med(L); g.fillStyle = L.length ? C.dim : "#6E6451"; g.font = '400 15.5px "Source Sans 3","Segoe UI",system-ui,sans-serif'; g.fillText(d < 1000 ? "0" : Math.round(d / 1024) + "K", x, h - 6);
+    plan.forEach((d, i) => { const x = cw * (i + .5), L = near[i], v = med(L); g.fillStyle = L.length ? C.dim : "#6E6451"; g.font = '400 15.5px "Source Sans 3","Segoe UI",system-ui,sans-serif'; g.fillText(users ? String(d) : d < 1000 ? "0" : Math.round(d / 1024) + "K", x, h - 6);
       if (v == null) return; const s = num(v); g.strokeStyle = col; g.lineWidth = 8; g.beginPath(); g.moveTo(x, foot - 4); g.lineTo(x, Math.min(foot - 4.1, y(v) + 4)); g.stroke();
       g.fillStyle = C.ink; g.font = `600 ${Math.min(21, cw / (s.length * .56 + .3)).toFixed(1)}px Barlow,Bahnschrift,"Segoe UI",system-ui,sans-serif`; g.fillText(s, x, Math.min(foot - 4.1, y(v) + 4) - 12); }); }
-  const charts = () => { if (!S.on) return; chart("cw", S.dec, S.plan.dec, C.gold); chart("cr", S.pre, S.plan.pre, C.pale); };
-  const LIVE = "Once around the ring is one second, and each gold ray is a token. Pale rays: it is still reading.";
+  const heads = L => ["cw", "cr"].forEach((id, i) => { const b = $(id).parentElement; b.children[0].textContent = L[i][0]; b.children[1].textContent = L[i][1]; });
+  const ONE = [["Writing", "tokens a second, by tokens in front"], ["Reading", "tokens a second, by length of the text"]], MANY = [["All together", "tokens a second, by users at once"], ["Each one", "tokens a second, by users at once"]];
+  const charts = () => { if (!S.on) return; if (S.users) { chart("cw", S.all, S.users, C.gold, true); chart("cr", S.each, S.users, C.pale, true); } else { chart("cw", S.dec, S.plan.dec, C.gold); chart("cr", S.pre, S.plan.pre, C.pale); } };
+  const LIVE = "Once around the ring is one second, and each gold ray is a token. Pale rays: it is still reading.", crowd = u => u === 1 ? "each gold ray is a token" : `each gold ray is ${u} tokens`;
   const big = (n, unit) => { const t = String(n); $("bigNum").textContent = t; $("bigNum").className = t.length > 3 ? "long" : ""; $("bigUnit").textContent = unit; };
   function draw(now) { dial(now); if (S.last || !document.body.classList.contains("run")) return;
     if (S.first != null && S.ev.length) { S.live = S.wel > 0 ? (S.wgen - 1) / (S.wel / 1000) : S.live; const read = S.target / ((S.first - S.t0) / 1000);
-      if (S.kind === "cached") big(Math.round(S.first - S.t0), "ms until the first word"); else if (S.kind === "prefill" || S.kind === "ttft") big(num(read), "tokens a second, reading"); else if (S.live) big(S.live >= 10 ? Math.round(S.live).toLocaleString("en-US") : S.live.toFixed(1), "tokens a second, writing"); }
+      if (S.kind === "cached") big(Math.round(S.first - S.t0), "ms until the first word"); else if (S.kind === "prefill" || S.kind === "ttft") big(num(read), "tokens a second, reading"); else if (S.live) big(S.live >= 10 ? Math.round(S.live).toLocaleString("en-US") : S.live.toFixed(1), S.kind === "users" || S.users ? "tokens a second, all together" : "tokens a second, writing"); }
     else if (S.kind) big(((now - S.t0) / 1000).toFixed(1), "seconds, still reading");
     $("ticker").textContent = S.text; }
   function frame() { S.raf = 0; if (!S.on) return; draw(performance.now()); if (running) S.raf = setTimeout(frame, FRAME_MS); }
@@ -292,45 +326,53 @@ const V = (() => {
   let later = 0; const again = () => { clearTimeout(later); later = setTimeout(() => { charts(); if (!running) dial(performance.now()); }, 120); }; addEventListener("resize", again); if (document.fonts) document.fonts.ready.then(again);
   return {
     get on() { return S.on; }, set on(v) { S.on = v; document.body.classList.toggle("off", !v); again(); kick(); },
-    reset() { Object.assign(S, { kind: null, first: null, stop: null, last: null, dec: [], pre: [], text: "", cells: {} }); S.ev.length = 0; $("lights").innerHTML = "<i></i>".repeat(16); $("cellgrid").innerHTML = ""; $("prog").style.width = "0"; $("key").textContent = LIVE; big("–", ""); charts(); if (S.on) kick(); else dial(0); },
-    begin(kind, target) { if (!S.on) return; Object.assign(S, { kind, target: target || 0, gen: 0, t0: performance.now(), first: null, stop: null, live: null, wel: 0, wgen: 0,
+    reset() { Object.assign(S, { kind: null, first: null, stop: null, last: null, dec: [], pre: [], text: "", cells: {}, unit: 1, rest: 0, users: null, all: [], each: [] }); heads(ONE); S.ev.length = 0; $("lights").innerHTML = "<i></i>".repeat(16); $("cellgrid").innerHTML = ""; $("prog").style.width = "0"; $("key").textContent = LIVE; big("–", ""); charts(); if (S.on) kick(); else dial(0); },
+    begin(kind, target, unit = 1) { if (!S.on) return; Object.assign(S, { kind, target: target || 0, unit, rest: 0, gen: 0, t0: performance.now(), first: null, stop: null, live: null, wel: 0, wgen: 0,
       ttftExp: (target || 0) / (S.pr || 3000) * 1000 }); S.ev.length = 0; if (S.text && !S.text.endsWith(" · ")) S.text += " · "; kick(); },
     tok(n, s, el, gen) { if (!S.on) return; const now = performance.now(); if (S.first == null) S.first = now;
-      for (let i = n - 1; i >= 0; i--) S.ev.push(now - i * 30 / n); S.gen += n; S.wel = el; S.wgen = gen;
+      S.rest += n; const k = Math.floor(S.rest / S.unit); S.rest -= k * S.unit;
+      for (let i = k - 1; i >= 0; i--) S.ev.push(now - i * 30 / k); S.gen += n; S.wel = el; S.wgen = gen;
       if (S.ev.length > 6000) S.ev.splice(0, 3000); if (s) S.text = (S.text + s).slice(-240); },
     end(m) { if (m && m.prompt_tokens >= 1000 && m.ttft_ms && (m.cached || 0) < 64) S.pr = m.prompt_tokens / (m.ttft_ms / 1000); S.stop = performance.now(); S.kind = null; },
     point(cell, m) { const L = cell.kind === "decode" && cell.cls === "prose" ? S.dec : cell.kind === "prefill" ? S.pre : null; if (L && m.tok_s && !m.flag) { L.push([m.prompt_tokens, m.tok_s]); charts(); } },
     unpoint(cell) { if (cell.kind === "decode" && cell.cls === "prose") S.dec = drop(S.dec, cell); if (cell.kind === "prefill") S.pre = drop(S.pre, cell); charts(); },
     light(i, cls) { const e = $("lights").children[i]; if (e) e.className = cls; },
-    grid(cells, reps) { S.plan = { dec: cells.filter(c => c.kind === "decode" && c.cls === "prose").map(c => c.depth), pre: cells.filter(c => c.kind === "prefill").map(c => c.depth) }; charts();
-      $("cellgrid").innerHTML = ""; cells.forEach((c, k) => { for (let r = 0; r < reps; r++) { const e = document.createElement("i"); e.title = `${cellWords(c.id)}, ${r + 1} of ${reps}`; e.dataset.gap = k && !r ? 1 : ""; if (e.dataset.gap) e.style.marginLeft = "4px"; $("cellgrid").appendChild(e); S.cells[c.id + "|" + r] = e; } }); },
+    many(levels) { S.users = levels; S.all = []; S.each = []; heads(MANY); charts(); },
+    level(c, unit) { V.begin("users", c * 1024, unit); $("key").textContent = `Once around the ring is one second, and ${crowd(unit)}${c > 1 ? `, from all ${c} together` : ""}. Pale rays: it is still reading.`; },
+    levelDone(c, all, each) { S.all.push([c, all]); if (each != null) S.each.push([c, each]); charts(); },
+    grid(cells, reps, levels = []) { S.plan = { dec: cells.filter(c => c.kind === "decode" && c.cls === "prose").map(c => c.depth), pre: cells.filter(c => c.kind === "prefill").map(c => c.depth) }; charts();
+      $("cellgrid").innerHTML = ""; cells.forEach((c, k) => { for (let r = 0; r < reps; r++) { const e = document.createElement("i"); e.title = `${cellWords(c.id)}, ${r + 1} of ${reps}`; e.dataset.gap = k && !r ? 1 : ""; if (e.dataset.gap) e.style.marginLeft = "4px"; $("cellgrid").appendChild(e); S.cells[c.id + "|" + r] = e; } });
+      levels.forEach((n, k) => { const e = document.createElement("i"); e.title = n > 1 ? `${n} users at once` : "One user, to compare with"; e.style.marginLeft = k ? "2px" : "8px"; $("cellgrid").appendChild(e); S.cells["users_" + n + "|0"] = e; }); },
     cell(id, rep, cls) { const e = S.cells[id + "|" + rep]; if (e) e.className = cls; },
-    done(v, kept, deep) { clearTimeout(S.raf); S.raf = 0; S.kind = null; const unit = v ? PlimsollCard.unitOf(v) : 1; S.last = { v, unit, kept: kept ?? v };
+    done(v, kept, deep) { clearTimeout(S.raf); S.raf = 0; S.kind = null; S.users = null; S.unit = 1; heads(ONE); charts(); const unit = v ? PlimsollCard.unitOf(v) : 1; S.last = { v, unit, kept: kept ?? v };
       $("key").textContent = !v ? "" : `Each ray is ${unit === 1 ? "one token" : unit + " tokens"} a second.` + (Math.round(kept / unit) < Math.round(v / unit) ? ` The dark ones are lost with ${deep} tokens in front.` : ""); big(v ? num(v) : "–", v ? "tokens a second, nothing in front" : ""); dial(0); },
   };
 })();
 
 // ---- the measuring worker (worker.js): request, stream and clock run off the page's main thread, so a hidden tab
 // does not slow the measurement. Its own 50 ms heartbeat is the check: a request during which the worker stalled is flagged.
+// For a server that only the page itself may call, the same code runs here, against the worker's beats.
 // Hidden time and the page's own timer lag are recorded in the receipt as facts, not reasons to void.
-const MW = new Worker("worker.js"); let mwId = 0; const mwPend = {}; let vzOn = false;
-MW.onmessage = e => { const m = e.data;
+const MW = new Worker("worker.js"), heard = m => { if (m.beat) { if (atPage) PAGE.beat(); return; }
   if (m.tok != null) { if (vzOn) V.tok(m.tok, m.s, m.el, m.gen); return; }
-  const p = mwPend[m.id]; if (!p) return; delete mwPend[m.id]; m.ok ? p[0](m) : p[1](new Error(m.error)); };
-const mw = msg => new Promise((res, rej) => { const id = ++mwId; mwPend[id] = [res, rej]; MW.postMessage(Object.assign({ id }, msg)); });
+  const p = mwPend[m.id]; if (!p) return; delete mwPend[m.id]; m.ok ? p[0](m) : p[1](new Error(m.error)); }, PAGE = MEASURE(heard, false);
+let mwId = 0, atPage = false, vzOn = false; const mwPend = {}; MW.onmessage = e => heard(e.data);
+// atPage: only the page itself may call this server (see worker.js), so the same code runs here, with the worker's beat
+const mw = msg => new Promise((res, rej) => { const id = ++mwId, m = Object.assign({ id }, msg); mwPend[id] = [res, rej]; atPage ? PAGE.hear(m) : MW.postMessage(m); });
 let lagMax = 0, lagT = 0, lagTimer = null, hiddenMs = 0, hiddenAt = null, hiddenEvents = 0;
 function guardStart() { lagMax = 0; hiddenMs = 0; hiddenEvents = 0; hiddenAt = document.hidden ? performance.now() : null; lagT = performance.now();
-  lagTimer = setInterval(() => { const now = performance.now(); lagMax = Math.max(lagMax, now - lagT - 250); lagT = now; }, 250); return mw({ op: "start" }); }
-async function guardStop() { clearInterval(lagTimer); if (hiddenAt != null) { hiddenMs += performance.now() - hiddenAt; hiddenAt = null; } return mw({ op: "stop" }); }
+  lagTimer = setInterval(() => { const now = performance.now(); lagMax = Math.max(lagMax, now - lagT - 250); lagT = now; }, 250); MW.postMessage({ op: "beats", on: atPage }); return mw({ op: "start" }); }
+async function guardStop() { clearInterval(lagTimer); if (hiddenAt != null) { hiddenMs += performance.now() - hiddenAt; hiddenAt = null; } if (atPage) MW.postMessage({ op: "beats", on: false }); return mw({ op: "stop" }); }
 document.addEventListener("visibilitychange", () => { if (!running) return;
   if (document.hidden) { hiddenAt = performance.now(); hiddenEvents++; } else if (hiddenAt != null) { hiddenMs += performance.now() - hiddenAt; hiddenAt = null; } });
-const STALL_MS = 100;
+const STALL_MS = 100, crowd = (c, reqs) => mw({ op: "crowd", reqs, net: c.net }).then(m => m.results);   // several requests at the same moment
+const bodyOf = (c, content, max_tokens, seed) => Object.assign({ model: c.model, messages: [{ role: "user", content }], max_tokens, stream: true, stream_options: { include_usage: true }, seed }, c.extra);
 
 // ---- the one measured request (rules of SPEC §1)
 async function chat(c, content, max_tokens, seed, vz) {
-  const body = Object.assign({ model: c.model, messages: [{ role: "user", content }], max_tokens, stream: true, stream_options: { include_usage: true }, seed }, c.extra);
+  const body = bodyOf(c, content, max_tokens, seed);
   if (vz) V.begin(vz[0], vz[1]); vzOn = !!vz;
-  let m; try { m = (await mw({ op: "chat", url: c.url, body })).result; }
+  let m; try { m = (await mw({ op: "chat", url: c.url, body, net: c.net })).result; }
   catch (e) { const k = needsKey(+(/^HTTP (\d+)/.exec(e.message) || [])[1]); throw k ? new Error(k) : e; } finally { vzOn = false; }
   V.end({ prompt_tokens: m.prompt_tokens, completion_tokens: m.completion_tokens, ttft_ms: m.ttft_ms, cached: m.cached });
   return m;
@@ -344,7 +386,7 @@ async function fidelity(c, entry) {
   const [text, spec, ref] = await Promise.all([fetch("fidelity/text.txt").then(r => r.text()), fetch("fidelity/probes.json").then(r => r.json()), fetch("fidelity/refs/" + entry.file).then(r => r.json())]);
   const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
   if (sha !== spec.text_sha || ref.text_sha !== sha || ref.n !== spec.cuts.length) return { void: "the probe text and the reference do not belong together" };
-  const ask = async prompt => { const r = await fetch(c.url + "/v1/completions", { method: "POST", headers: { "Content-Type": "application/json" },
+  const ask = async prompt => { const r = await fetch(c.url + "/v1/completions", { ...c.net, method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.assign({}, FID_SAMPLING, { model: c.model, prompt, max_tokens: 1, stream: false, cache_prompt: false })) });
     if (!r.ok) throw new Error("the server refused a raw completion request (HTTP " + r.status + ")"); return ((await r.json()).choices[0].text) || ""; };
   const probes = spec.cuts.map(cut => { const a = cut - spec.ctx, nl = text.indexOf("\n", a); return text.slice(nl >= 0 && nl < a + 200 ? nl + 1 : a, cut); });
@@ -357,39 +399,44 @@ async function fidelity(c, entry) {
   else if (p < 0.5) out.void = "under half the answers match: this does not look like the reference's model";
   return out;
 }
-async function tryJSON(u) { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }
+async function tryJSON(u, net) { try { const r = await fetch(u, net); return r.ok ? await r.json() : null; } catch (e) { return null; } }
 
 const needsKey = s => s === 401 || s === 403 ? `the server asks for a key (HTTP ${s}), and this page cannot send one. Start it without a key for the test.` : "";
-async function discover(url) {
-  let code = 0; const models = await fetch(url + "/v1/models").then(r => { code = r.status; return r.ok ? r.json() : null; }).catch(() => null);
+// why a server does not answer, as far as a page can tell. Chrome and Edge ask before a public page may reach a server on the same computer or in the network, and block the
+// request if the answer is no (seen in Chrome 159: "Permission was denied for this request to access the loopback address space")
+async function whyNot(url) {
+  const here = isHere(url), http = /^http:/i.test(url); let perm = null;
+  if (SHUT && http) return $("shut").textContent;
+  if (WEB && FOX && http && !here) return "Firefox does not let this page reach a server on another computer. Chrome and Edge do, once you allow it.";
+  for (const name of here ? ["loopback-network", "local-network-access"] : ["local-network", "local-network-access"]) { try { const st = (await navigator.permissions.query({ name })).state; if (st === "denied" || (st === "prompt" && !perm)) perm = st; } catch (e) {} }
+  if (WEB && perm === "denied") return `The browser is blocking this page from reaching servers ${here ? "on this computer" : "in your network"}. Open the site settings (the icon at the left of the address bar), allow access to ${here ? "apps on this device" : "devices on the local network"} for this page, reload, and run again.`;
+  return "Is it running, and does it accept requests from this page (CORS)?" + (WEB && http ? ` If the browser asked whether this page may reach ${here ? "apps on this device" : "your local network"}, the answer has to be Allow.` : "") + (http && !here ? " llama.cpp answers other computers only when it was started with --host 0.0.0.0." : "") + (WEB && http && !here ? " A server on the internet needs https." : "");
+}
+async function discover(url, net) {
+  let code = 0; const models = await fetch(url + "/v1/models", net).then(r => { code = r.status; return r.ok ? r.json() : null; }).catch(() => null);
   if (!models && needsKey(code)) throw new Error(needsKey(code));
-  if (!models) {
-    // Chrome asks before a public page may reach a server on the same computer, and blocks the request if the answer is no
-    // (seen in Chrome 159: "Permission was denied for this request to access the loopback address space").
-    let perm = null;
-    for (const name of ["loopback-network", "local-network", "local-network-access"]) {
-      try { const st = (await navigator.permissions.query({ name })).state; if (st === "denied" || (st === "prompt" && !perm)) perm = st; } catch (e) {}
-    }
-    if (perm === "denied") throw new Error(`the browser is blocking this page from reaching servers on this computer. Open the site settings (the icon at the left of the address bar), allow access to apps on this device / the local network for this page, reload, and run again.`);
-    if (SHUT && /^http:/.test(url)) throw new Error(`cannot reach ${url}/v1/models. ${$("shut").textContent}`);
-    throw new Error(`cannot reach ${url}/v1/models — is the server up, does it allow this page's origin (CORS), and did the browser ask to let this page reach this device or the local network (answer Allow)? On an https page, a plain-http endpoint must be localhost or 127.0.0.1.`);
-  }
+  if (!models) throw new Error(`cannot reach ${url}/v1/models. ${await whyNot(url)}`);
   const m0 = (models.data || [{}])[0], info = { url, model: m0.id, ctx_limit: m0.max_model_len ?? null };
-  const props = await tryJSON(url + "/props");
+  const props = await tryJSON(url + "/props", net);
   if (props && props.build_info) {
     Object.assign(info, { engine: "llama.cpp", engine_build: props.build_info, ctx_limit: (props.default_generation_settings || {}).n_ctx || info.ctx_limit,
       model_path: props.model_path, slots: props.total_slots });
     if (props.chat_template) { const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(props.chat_template));
       info.chat_template_sha = [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 12); }
   } else {
-    const sg = await tryJSON(url + "/get_server_info"), ver = await tryJSON(url + "/version");
+    const sg = await tryJSON(url + "/get_server_info", net), ver = await tryJSON(url + "/version", net);
     if (sg && (sg.version || sg.context_length)) Object.assign(info, { engine: "sglang", engine_build: sg.version, ctx_limit: sg.context_length || info.ctx_limit, model_path: sg.model_path });
     else if (ver && ver.version) Object.assign(info, { engine: "vllm", engine_build: ver.version, model_path: m0.root });
     else info.engine = m0.owned_by || "unknown";
   }
-  const host = new URL(url).hostname; info.loopback = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(host);
-  if (!info.loopback) { const t = []; for (let i = 0; i < 9; i++) { const a = performance.now(); await tryJSON(url + "/v1/models"); t.push(performance.now() - a); } info.rtt_ms_median = r2(med(t)); }
+  info.loopback = isHere(url);   // the way there and back is timed at any address: behind one of this computer's own there may be a tunnel to another
+  { const t = []; for (let i = 0; i < 9; i++) { const a = performance.now(); await tryJSON(url + "/v1/models", { cache: "no-store", ...net }); t.push(performance.now() - a); } info.rtt_ms_median = r2(med(t)); }
   return info;
+}
+// the address as typed, and those of the others that lead to the same server: one that is refused, or answers with other models, is not used
+async function addresses(url, net) {
+  const ids = async u => { const m = await tryJSON(u + "/v1/models", { cache: "no-store", ...net }); return m && JSON.stringify((m.data || []).map(x => x.id)); }, L = others(url), own = L.length && await ids(url), got = await Promise.all(L.map(ids));
+  return [url, ...L.filter((_, k) => own && got[k] === own)];
 }
 
 async function run() {
@@ -397,12 +444,14 @@ async function run() {
   $("out").hidden = true; document.querySelector("#cells tbody").innerHTML = ""; $("log").textContent = ""; $("est").className = "";
   const st = settings(); if (st.err) { status(st.err, true); running = false; $("go").disabled = false; return; }
   look("run"); saveForm(); V.on = $("anim").checked; $("anim").disabled = true; V.reset(); $("stage").scrollIntoView({ block: "nearest" });
-  const c = { url: $("url").value.replace(/\/+$/, ""), extra: st.extra }, keep = $("keep").checked;
+  const url = address(), c = { url, extra: st.extra, net: netOf(url) }, keep = $("keep").checked, upTo = upToOf(); atPage = !!c.net.targetAddressSpace;
   const started = new Date().toISOString(); await guardStart();
   try {
     W = W || await (await fetch("workload.json")).json();
-    status("reading the server"); const info = await discover(c.url); c.model = $("model").value.trim() || info.model || "default";
+    status("reading the server"); const info = await discover(c.url, c.net); c.model = $("model").value.trim() || info.model || "default";
     log(`server: ${info.engine} ${info.engine_build || ""} · ${c.model} · ctx ${info.ctx_limit}`);
+    const names = upTo > 1 ? await addresses(c.url, c.net) : [c.url], room = PER * names.length, at = i => names[Math.floor(i / PER)] || c.url;   // where the i-th of several requests goes
+    if (upTo > 1) log(names.length > 1 ? `several users: ${names.length} addresses of this server, ${PER} connections each` : "several users: one address for all of them");
     const limit = info.ctx_limit || 32768; const nonce = Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
     const P = (tag, words, seed, tail) => `[plimsoll ${nonce} ${tag}]\n` + (words ? filler(words, seed) + "\n\n" : "") + tail;
     const TAIL = "Summarise the text above in one line.";
@@ -436,14 +485,13 @@ async function run() {
     const CAN = genCanary();
 
     // canary (SPEC §5). One wrong echo among eight can be a slip of the model, so it is followed by eight fresh strings: a second wrong one voids the run
+    const judged = async (x, m) => { const ans = m._visible.trim(), re = new RegExp("(?:^|[^\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
+      const v = x.kind === "echo" ? echoVerdict(x.a, ans, m.finish, (await zratio(ans) ?? 1) < 0.15) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans) ? "pass" : "wrong";
+      const item = { kind: x.kind, q: x.q, pass: v === "pass", verdict: v, answer: ans.slice(0, 120), finish: m.finish }; if (v === "declined") item.declined = true; return item; };
+    const refused = (x, why) => ({ kind: x.kind, q: x.q, pass: false, verdict: "refused", answer: ("ERROR " + why).slice(0, 120), finish: null, refused: true });
     const askCan = async (items, seed0, lights) => { const res = [];
       for (let i = 0; i < items.length; i++) { const x = items[i]; status(`canary ${i + 1}/${items.length}${lights ? "" : " (fresh strings after a wrong one)"}`); if (lights) V.light(i, "now");
-        let item;
-        try { const m = await chat(c, x.q, 4096, seed0 + i, ["canary", 40]), ans = m._visible.trim();
-          const re = new RegExp("(?:^|[^\\w.])" + x.a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])");
-          const v = x.kind === "echo" ? echoVerdict(x.a, ans, m.finish, (await zratio(ans) ?? 1) < 0.15) : re.test(x.kind === "fact" ? ans.toLowerCase() : ans) ? "pass" : "wrong";
-          item = { kind: x.kind, q: x.q, pass: v === "pass", verdict: v, answer: ans.slice(0, 120), finish: m.finish }; if (v === "declined") item.declined = true;
-        } catch (e) { item = { kind: x.kind, q: x.q, pass: false, verdict: "refused", answer: ("ERROR " + e.message).slice(0, 120), finish: null, refused: true }; }
+        let item; try { item = await judged(x, await chat(c, x.q, 4096, seed0 + i, ["canary", 40])); } catch (e) { item = refused(x, e.message); }
         if (lights) V.light(i, item.verdict === "wrong" || item.refused ? "bad" : "ok"); res.push(item); }
       return res; };
     const can = await askCan(CAN, 4242, true), nv = (v, rs) => rs.filter(x => x.kind === "echo" && x.verdict === v).length;
@@ -469,11 +517,13 @@ async function run() {
     for (const d of W.decode_grid) if (d + 700 <= limit) cells.push({ id: d ? `decode_prose_${d / 1024}k` : "decode_prose_0", kind: "decode", depth: d, cls: "prose" });
     for (const k of ["code", "json", "multilingual"]) cells.push({ id: `decode_${k}_0`, kind: "decode", depth: 0, cls: k });
     if (16384 + 2048 + 64 <= limit) cells.push({ id: "cached_2k_on_16k", kind: "cached", depth: 16384, new: 2048 });
-    const rows = [], REPS = 5, GEN = 512, total = cells.length * REPS; let done = 0, eta = ""; V.grid(cells, REPS); const tCells = performance.now();
+    const grid = LEVELS.filter(n => upTo > 1 && n <= upTo), rows = [], REPS = 5, GEN = 512, total = cells.length * REPS, all = total + (grid.length ? grid.length + 1 : 0); let done = 0, eta = ""; V.grid(cells, REPS, grid); const tCells = performance.now();
+    const step = () => { done++; $("prog").style.width = (100 * Math.min(1, done / all)).toFixed(1) + "%"; };
 
-    // before every timed prompt (SPEC 2): a server may first put the last request's state aside, and one throwaway request per slot, all at once, and then one alone take that wait (six at most: a browser opens no more to one address)
-    const settleOne = i => mw({ op: "chat", url: c.url, body: Object.assign({ model: c.model, messages: [{ role: "user", content: P(`settle s${i} ${Date.now().toString(16)}`, 0, 0, "Say hello.") }], max_tokens: 1, stream: true, stream_options: { include_usage: true }, seed: 1 }, c.extra) }).catch(() => null);
-    const settle = async () => { const n = Math.min(info.slots || 1, 6); if (n > 1) await Promise.all(Array.from({ length: n }, (_, i) => settleOne(i))); await settleOne(n); };
+    // before every timed prompt (SPEC 2): a server may first put the last request's state aside, and one throwaway request per slot, all at once, and then one alone take that wait (six at most: a browser opens no more to one address).
+    // Before k users ask at once it is at least one for each of them: that opens their connections too, which Firefox does slowly
+    const hex = () => Date.now().toString(16), tiny = i => ({ url: at(i), body: bodyOf(c, P(`settle s${i} ${hex()}`, 0, 0, "Say hello."), 1, 1) });
+    const settle = async (k = 1) => { const n = Math.max(k, Math.min(info.slots || 1, names.length > 1 ? Math.min(room, upTo) : PER)); if (n > 1) await crowd(c, Array.from({ length: n }, (_, i) => tiny(i))); await crowd(c, [{ ...tiny(n), url: c.url }]); };
     async function measure(cell, rep, content, maxTok, seed, target) {
       const m = await chat(c, content, maxTok, seed, [cell.kind, target ?? (cell.kind === "cached" ? cell.depth + cell.new : 100)]); Object.assign(m, { cell: cell.id, kind: cell.kind, target_depth: target ?? null, rep, flag: null });
       if ((m.completion_tokens || 0) > maxTok) m.overcount = true;           // more tokens reported than were asked for
@@ -497,8 +547,8 @@ async function run() {
         if (own && read && m.ttft_ms) m.wait_ms = Math.round((m.ttft_ms - read / own * 1000) * 10) / 10; }   // the wait inside the first-token time that was not reading, by the server's own clock
       if (cell.kind === "decode" && m._text.length >= 400) m.out_sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m._text)))].map(x => x.toString(16).padStart(2, "0")).join("").slice(0, 16);
       m.zlib_ratio = z == null ? null : Math.round(z * 1000) / 1000; delete m._text; delete m._visible; V.point(cell, m); V.cell(cell.id, rep, m.flag ? "flag" : "done");
-      rows.push(m); done++; $("prog").style.width = (100 * Math.min(1, done / total)).toFixed(1) + "%";
-      if (done >= cells.length && done < total) { const left = (performance.now() - tCells) / done * (total - done) / 60000; eta = left < 1 ? " · under a minute left" : ` · about ${Math.ceil(left)} min left`; } else if (done >= total) eta = "";
+      rows.push(m); step();
+      if (done >= cells.length && done < total) { const left = (performance.now() - tCells) / done * (total - done) / 60000; eta = (left < 1 ? " · under a minute left" : ` · about ${Math.ceil(left)} min left`) + (grid.length ? ", then several users" : ""); } else if (done >= total) eta = "";
       log(`${cell.id.padEnd(22)} rep ${rep}  depth ${m.prompt_tokens}  ${m.tok_s ?? m.ttft_ms}  ${m.flag || ""}`); return m;
     }
     async function doCell(cell, rep) {
@@ -543,18 +593,23 @@ async function run() {
     const over = [...new Set(rows.filter(r => r.overcount).map(r => r.cell))].sort();
     if (over.length) voidReasons.push("more generated tokens reported than were asked for in " + over.join(", "));
     // integrity (SPEC 5d): checks aimed at a server that misreports. Every request has the first line and limits of a measured one.
+    const clump = r => r.max_burst * (r.completion_tokens || 0) / r.events > 32 ? r.max_burst / r.events : 0;   // the share of an answer that came at one moment (within 1 ms). Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several
     const integ = [], addI = (rule, st, detail) => { integ.push({ rule, status: st, detail }); log(`integrity: ${rule}: ${st} (${detail})`); if (st === "void") voidReasons.push(`${rule}: NOT SO (${detail})`); };
-    const errI = e => ("the check did not run: " + (e.message || e)).slice(0, 160), hex = () => Date.now().toString(16);
+    const errI = e => ("the check did not run: " + (e.message || e)).slice(0, 160);
     { status("integrity checks"); const short = Math.max(48, GEN >> 2), L = [], S = [], texts = [];
       // 1. held-back output: a server that holds a long answer and releases it fast cannot keep both the rate and the wait for the first token the same at every length
       let rule = "decode speed does not depend on the length asked for"; await settle();
-      try { for (let i = 0; i < 3; i++) for (const [n, bag] of [[GEN, L], [short, S]]) {
-          const m = await chat(c, P(`decode_prose_0 r${i} ${hex()}`, 0, 0, genPrompt("prose")[0]), n, 7000 + i, ["decode", 100]);
+      try { let held = 0; for (let i = 0; i < 3; i++) for (const [n, bag] of [[GEN, L], [short, S]]) {
+          let m; for (let t = 0; t < 2; t++) { m = await chat(c, P(`decode_prose_0 r${i} ${hex()}`, 0, 0, genPrompt("prose")[0]), n, 7000 + i, ["decode", 100]); if (m.worker_lag_ms <= STALL_MS) break; }
+          if (m.worker_lag_ms > STALL_MS) { held++; continue; }                 // the browser was held up twice: that says nothing about the server
           if ((m.completion_tokens || 0) >= 0.75 * n && m.decode_s) { bag.push([(m.completion_tokens - 1) / m.decode_s, m.ttft_ms, m.decode_s]); if (n === GEN) texts.push([m._text, m.completion_tokens]); } }
         if (L.length >= 2 && S.length >= 2) { const rl = med(L.map(x => x[0])), rs = med(S.map(x => x[0])), late = (med(L.map(x => x[1])) - med(S.map(x => x[1]))) / 1000 / med(L.map(x => x[2]));
           addI(rule, rl / rs > 1.25 || late > 0.2 ? "void" : "ok", `${rl.toFixed(1)} tok/s over ${GEN} tokens, ${rs.toFixed(1)} over ${short}; the long request's first token came ${(late * 100).toFixed(0)} % of its decode time later`); }
-        else addI(rule, "weakened", "the model stopped early on the test requests, so the two lengths could not be compared");
+        else addI(rule, "weakened", (held ? "the browser was held up during" : "the model stopped early on") + " the test requests, so the two lengths could not be compared");
       } catch (e) { addI(rule, "weakened", errI(e)); }
+      // 1b. text that reaches the page in large pieces: a proxy that collects it, or Chrome and Edge themselves, over HTTP/2 from a fast server (SPEC 8). When it was written, nobody can tell
+      { const big = med(rows.filter(r => r.kind === "decode" && !r.flag && r.events).map(clump));
+        if (big != null) addI("an answer arrives as it is written", big > 0.2 ? "void" : big > 0.06 ? "weakened" : "ok", big ? `${(big * 100).toFixed(0)} % of an answer came at one moment` : "no more than 32 tokens came at one moment"); }
       // 2. tokens counted twice: the answer goes back as a prompt, and the server's own count of it must be near what it reported generating
       rule = "generated tokens are counted as the server counts a prompt";
       try { const base = (await chat(c, "x", 1, 1, ["prefill", 40])).prompt_tokens, rat = [];
@@ -581,6 +636,42 @@ async function run() {
           if (m._text.toUpperCase().includes(mark)) found++; got.push(m.prompt_tokens); }
         addI(rule, found === 2 ? "ok" : "weakened", `${found} of 2 markers planted at ${Math.round(med(got))} tokens came back` + (found === 2 ? "" : ": either the model cannot find a phrase at this depth or the server does not read all of the prompt"));
       } catch (e) { addI(rule, "weakened", errI(e)); } }
+    // several users at once (SPEC 3): the program's own burst and its rules for stopping, up to 32. Then the echo strings all at once (SPEC 5)
+    let users = null, together = null, how = null;
+    if (grid.length) {
+      const secure = /^https:/i.test(c.url), top = secure ? upTo : LEVELS.filter(n => n <= Math.min(room, upTo)).at(-1), alone = cells.find(x => x.id === "decode_prose_0"), one = alone && med(rows.filter(r => r.cell === alone.id && !r.flag).map(r => r.tok_s));
+      const level = async n => { await settle(n); status(`users ${n} · level ${grid.indexOf(n) + 1}/${grid.length}`); V.cell("users_" + n, 0, "now"); const words = wordsFor(1024), before = users.filter(x => !x.error).at(-1);
+        const reqs = Array.from({ length: n }, (_, i) => ({ url: at(i), body: bodyOf(c, P(`conc c${n} s${i} ${hex()}`, words, 9000 + i, genPrompt("prose")[0]), 256, 9000 + i) }));
+        V.level(n, PlimsollCard.unitOf(before ? 2 * before.aggregate_tok_s : one || 60));
+        let got; vzOn = true; try { got = await crowd(c, reqs); } finally { vzOn = false; V.end(); }
+        const good = got.filter(r => r._first != null); if (!good.length) return { c: n, error: "no stream produced tokens" };
+        const from = Math.min(...good.map(r => r._sent)), streams = good.map(r => [r2(r._first - from), r2(r._last - from), r.completion_tokens || 0, r.ttft_ms]), sum = usersRow(streams); let loops = 0;
+        if (sum.aggregate_tok_s == null) return { c: n, error: "no time could be measured" };
+        for (const r of good) if ((await zratio(r._text) ?? 1) < 0.15) loops++;
+        const lag = Math.max(...good.map(r => r.worker_lag_ms)), why = lag > STALL_MS ? "the browser stalled" : med(good.map(r => clump({ ...r, max_burst: r._ends }))) > 0.06 ? "the text came in large pieces" : null;   // a level is timed once, so neither may slip in. A piece in the middle of an answer changes no time, one at its start or end does
+        return { c: n, ...sum, errors: n - good.length, degenerate: loops, flag: sum.overlapping < n ? "serialised" : null, worker_lag_ms: lag, streams, ...(why ? { why } : {}) }; };
+      users = []; how = { asked: upTo, names: 1, ended: null }; V.many(grid);
+      for (const n of grid) {
+        if (n > top) { how.ended = "browser limit"; break; }
+        let r = await level(n); if (r.why) { log(`${n} users: ${r.why}, once more`); r = await level(n); if (r.why) r = { c: n, error: /stalled/.test(r.why) ? "the browser stalled twice" : r.why }; }
+        const few = (info.slots && info.slots <= PER) || users.some(x => x.overlapping < x.c - x.errors);   // a server that keeps some waiting where the browser gets all of them through is its own limit. One it refused did not wait
+        if (secure && !few && !r.error && n - r.errors > PER && r.overlapping === PER) { how.ended = "browser limit"; V.cell("users_" + n, 0, ""); break; }   // only a connection with HTTP/2 carries more than six at once: this one did not. Fewer than six is the server's own limit
+        users.push(r); step(); V.cell("users_" + n, 0, r.error || r.errors || r.degenerate ? "flag" : "done"); if (names.length > 1) how.names = Math.ceil(n / PER);
+        log(`users ${String(n).padStart(2)}  ${r.error || `all ${r.aggregate_tok_s}  each ${r.per_user_tok_s}  first word ${r.ttft_p50_ms} ms  at once ${r.overlapping}/${n}` + (r.errors ? `  ${r.errors} without an answer` : "")}`);
+        if (r.error) { if (/stalled|pieces/.test(r.error)) continue; how.ended = "no answer"; break; }
+        V.levelDone(n, r.aggregate_tok_s, r.per_user_tok_s); if (r.degenerate) voidReasons.push(`degenerate output at concurrency ${n}`);
+        const last = users.filter(x => !x.error).at(-2);
+        if (n > 1 && r.overlapping <= 1) how.ended = r.errors ? "answers missing" : "one at a time"; else if (r.ttft_p50_ms > 30000) how.ended = "first word after 30 s"; else if (last && r.aggregate_tok_s < last.aggregate_tok_s * 0.97) how.ended = "total fell";
+        if (how.ended) { if (n === upTo) how.ended = null; break; } }
+      status("strings at once"); $("prog").style.width = (100 * (all - 1) / all).toFixed(1) + "%";
+      const askAll = async (items, seed0) => Promise.all((await crowd(c, items.map((x, i) => ({ url: at(i), body: bodyOf(c, x.q, 4096, seed0 + i) })))).map((m, i) => m.error ? refused(items[i], m.error) : judged(items[i], m)));
+      const res = await askAll(genCanary().filter(x => x.kind === "echo"), 4242); let ok = nv("wrong", res) === 0;
+      together = { items: res, passed: res.filter(x => x.pass).length, of: res.length, altered: nv("altered", res), declined: nv("declined", res), unfinished: nv("unfinished", res), wrong: nv("wrong", res), refused: res.filter(x => x.refused).length };
+      if (together.wrong === 1) { const D0 = D; D = rng((drawSeed ^ 0xC1) >>> 0); const fresh = genCanary().filter(x => x.kind === "echo"); D = D0; together.again = await askAll(fresh, 5242); ok = nv("wrong", together.again) === 0; }
+      together.pass = together.refused < res.length ? ok : null; together.shown = nv("pass", res) + nv("altered", res) >= 3; together.concurrency = Math.min(res.length, secure && users.some(r => r.c > PER) ? res.length : room);
+      if (together.pass === false) { together.why = `${together.wrong + (together.again ? nv("wrong", together.again) : 0)} of ${together.again ? 16 : 8} echoes came back wrong`; voidReasons.push("echo canary failed under concurrency"); }
+      log(`strings at once ${together.passed}/${together.of}` + ["altered", "declined", "unfinished", "wrong", "refused"].filter(k => together[k]).map(k => `, ${together[k]} ${k}`).join("")); step();
+    }
     const wk = await guardStop(), nSt = rows.filter(r => r.flag === "stalled").length;
     if (nSt > 0.1 * rows.length) voidReasons.push(`measuring worker stalled in ${nSt} of ${rows.length} requests`);
     for (const s of summ) if (s.flags.includes("stalled") && !s.n) voidReasons.push(`every rep of ${s.id} stalled`);
@@ -589,24 +680,24 @@ async function run() {
     receipt = { plimsoll: SPEC, release: RELEASE, tier: "quick", client: "web", user_agent: navigator.userAgent, filler: "mulberry32", started, finished: new Date().toISOString(),
       workload_sha: W.workload_sha, server: info, model: c.model, request_extra: c.extra, request_preset: st.preset, thinking: st.think, visuals: V.on ? "on" : "off", generated_tokens: GEN, reps: REPS,
       calibration: { overhead_tokens: overhead, opening_tokens: opening, tokens_per_word: Math.round(tpw * 10000) / 10000 },
-      hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: null, fidelity: fid, integrity: integ,
-      cells: summ, concurrency: null, soak: null, order, rows, first_pass,
-      timing: { clock: "worker", stall_ms: STALL_MS, worker_lag_max_ms: wk.lag_max_ms, worker_lags_over_100ms: wk.lags_over_100ms, stalled_rows: nSt,
-        page_hidden_s: Math.round(hiddenMs / 100) / 10, page_hidden_events: hiddenEvents, page_timer_lag_max_ms: Math.round(lagMax) }, void: voidReasons.length ? [...new Set(voidReasons)] : null, reproduce: "web runner, same endpoint and settings",
-      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline", ...(told ? [] : ["cold prefill proven uncached"]), ...(kept ? [] : ["cached-prefill cell (agent turn)"]), ...integ.filter(x => x.status === "weakened").map(x => x.rule)] };
+      hardware: hw ? { source: "self-declared", text: hw } : { source: "none" }, hardware_declared: hw || null, canary, canary_concurrent: together, fidelity: fid, integrity: integ,
+      cells: summ, concurrency: users, ...(how ? { concurrency_client: how } : {}), soak: null, order, rows, first_pass,
+      timing: { clock: atPage ? "page" : "worker", stall_ms: STALL_MS, worker_lag_max_ms: wk.lag_max_ms, worker_lags_over_100ms: wk.lags_over_100ms, stalled_rows: nSt,
+        page_hidden_s: Math.round(hiddenMs / 100) / 10, page_hidden_events: hiddenEvents, page_timer_lag_max_ms: Math.round(lagMax) }, void: voidReasons.length ? [...new Set(voidReasons)] : null, reproduce: "web runner, same endpoint and settings" + (upTo > 1 ? `, up to ${upTo} at once` : ""),
+      draw_seed: String(drawSeed), gen_version: W.gen_version, roofline: { checked: false, reason: "a browser cannot read the weights or the GPU" }, weakened: ["bandwidth roofline", ...(told ? [] : ["cold prefill proven uncached"]), ...(kept ? [] : ["cached-prefill cell (agent turn)"]), ...integ.filter(x => x.status === "weakened").map(x => x.rule), ...(together && together.pass === null ? ["echo canary under concurrency"] : [])] };
     { const th = rows.filter(r => r.kind === "decode"); receipt.thinking_seen = th.length ? `${th.filter(r => r.thinking).length} of ${th.length} decode answers` : null; }
     receipt.masked = !keep;
     if (!keep) {   // a receipt is made to be posted: keep the owner's network and user name out of it. Only the fields that hold addresses or paths, as in the CLI
-      const host = hostOf(c.url);
-      receipt.reproduce = mask(receipt.reproduce, host); receipt.model = mask(receipt.model, host);   // the model id too: llama.cpp reports the weights' full path as the id
+      const hosts = [c.url, ...names.filter(u => !isHere(u))].map(hostOf), hide = o => hosts.reduce((x, h) => mask(x, h), o);   // under every spelling it was called by
+      receipt.reproduce = hide(receipt.reproduce); receipt.model = hide(receipt.model);   // the model id too: llama.cpp reports the weights' full path as the id
       for (const [blk, keys] of [["server", ["url", "model", "model_path"]], ["fidelity", ["reference", "error"]]])
-        if (receipt[blk]) receipt[blk] = Object.fromEntries(Object.entries(receipt[blk]).map(([k, v]) => [k, keys.includes(k) ? mask(v, host) : v]));
-      for (const x of receipt.integrity) if (/did not run/.test(x.detail)) x.detail = mask(x.detail, host);           // the server's own words about an error
-      for (const x of [...receipt.canary.items, ...(receipt.canary.again || [])]) if (x.refused) x.answer = mask(x.answer, host);
+        if (receipt[blk]) receipt[blk] = Object.fromEntries(Object.entries(receipt[blk]).map(([k, v]) => [k, keys.includes(k) ? hide(v) : v]));
+      for (const x of receipt.integrity) if (/did not run/.test(x.detail)) x.detail = hide(x.detail);           // the server's own words about an error
+      for (const x of [receipt.canary, receipt.canary_concurrent].flatMap(q => q ? [...q.items, ...(q.again || [])] : [])) if (x.refused) x.answer = hide(x.answer);
     }
     receipt.derived = derived(receipt);
     receipt.receipt_sha = await receiptSha(receipt); receipt.label = label(receipt);
-    try { localStorage.setItem("plimsoll-last-s", String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
+    try { localStorage.setItem("plimsoll-last-s" + (upTo > 1 ? upTo : ""), String(Math.round((Date.parse(receipt.finished) - Date.parse(started)) / 1000))); } catch (e) {}
     finish(); showEst();
   } catch (e) {
     const net = /network error|failed to fetch|load failed/i.test(e.message || "");   // the endpoint went away mid-run: say so, not a stack trace
@@ -651,18 +742,31 @@ async function receiptSha(rec) {
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
+// several users, in words: what their best level means beside the one user, and why the curve ends before 32
+const crowdBest = rec => { const L = (rec.concurrency || []).filter(r => !r.error && !r.errors && r.overlapping === r.c), top = Math.max(...L.map(r => r.aggregate_tok_s)); return L.find(r => r.aggregate_tok_s >= 0.97 * top); };   // where everyone was answered at the same moment: the fewest users that reach the best total, as near as the rule for stopping reads it
+const ENDED = { "browser limit": n => `It stops at ${n}, because this browser does not get ${LEVELS.find(x => x > n)} requests through to this server at the same moment.`, "one at a time": n => `It stops at ${n}, because the server answers one request at a time.`, "answers missing": (n, r) => `It stops at ${n}: ${r.errors} of the ${n} got no whole answer.`,
+  "first word after 30 s": n => `It stops at ${n}, because the first word took more than 30 seconds.`, "total fell": (n, r) => r.errors ? `It stops at ${n}: ${r.errors} of the ${n} got no whole answer, and all together became slower.` : `It stops at ${n}, because all together became slower.`, "no answer": (n, r) => /time/.test(r.error) ? `It stops at ${n}, because the text came in one piece.` : `It stops at ${n}, because the server answered none of them.` };
+const manyWords = rec => { const q = rec.canary_concurrent, how = rec.concurrency_client || {}, n = Math.max(1, ...(rec.concurrency || []).map(r => r.c)), say = ENDED[how.ended];
+  const wait = (rec.concurrency || []).filter(r => !r.error && r.overlapping < r.c - r.errors && r.overlapping > 1).at(-1);
+  const pieces = (rec.concurrency || []).some(r => /pieces/.test(r.error)) && "Text that comes in large pieces cannot be timed." + (/^https:/i.test(address()) && !FOX ? " Over https with HTTP/2 Chrome and Edge can do that by themselves when a server is fast." : "");
+  return [say && say(n, (rec.concurrency || []).at(-1)), pieces, wait && `\u201c${wait.overlapping} at once\u201d: that many answers ran at the same moment. The others were still waiting for their first word.`, !q ? "" : q.pass === null ? "The server refused the strings sent all at once, so nobody knows whether its answers stay right under load." : q.pass ? `The strings sent ${q.concurrency} at once came back right${q.passed < q.of ? ` as far as they came back: ${q.passed} of ${q.of}` : ""}.` : `Strings sent ${q.concurrency} at once came back changed.`].filter(Boolean).join(" ") + " Each row was timed once."; };
 // what it means when a reading was left out, or carries a note
 const ODD = { "depth-miss": "not the length asked for", cached: "partly known before", stalled: "the browser stalled", short: "ended early", degenerate: "went in circles", "opening-reused": "opening known, not counted", "no-prefix-cache": "kept nothing from before", "cache-unverified": "the server does not say what it knew", "re-run: the first pass had a degenerate rep": "" };
 function finish() {
   const bad = !!receipt.void, dec = receipt.cells.filter(c => c.kind === "decode" && c.cls === "prose" && c.median).sort((a, b) => a.depth - b.depth), d0 = cellOf(receipt, "decode_prose_0"), v0 = d0 && d0.median, last = dec[dec.length - 1];
+  const top = crowdBest(receipt), manySay = !receipt.concurrency || !top ? "" : (receipt.concurrency_client || {}).ended === "one at a time" ? "It answers one user at a time. " : top.c === 1 ? receipt.concurrency.some(r => r.errors) ? "With more users at once some get no whole answer. " : receipt.concurrency.some(r => r.c > 1 && !r.error) ? "More users at once do not raise it. " : "" : `With ${top.c} users at once it is ${num(top.aggregate_tok_s)} all together, ${num(top.per_user_tok_s)} for each. `;
+  const clumped = bad && /^https:/i.test(address()) && !FOX && receipt.void.some(r => /^an answer arrives as it is written/.test(r));   // the browser's own doing (SPEC 8)
   running = false; look("done"); $("out").hidden = false; $("verdict").textContent = bad ? "Why it does not count" : v0 ? `It writes ${num(v0)} tokens a second` : "Your result"; $("verdict").className = bad ? "bad" : "";
-  $("why").textContent = bad ? `${PlimsollCard.reasons(receipt.void).join("; ").replace(/^./, c => c.toUpperCase())}. The receipt keeps everything, but no number in it counts.`
-    : (v0 ? "That is with nothing in front of the answer. " + (last !== d0 ? `With ${Math.round(last.depth / 1024)}K tokens in front it is ${num(last.median)}. ` : "") : "") + `${receipt.canary.passed} of ${receipt.canary.of} questions were answered right.`;
+  $("why").textContent = bad ? `${PlimsollCard.reasons(receipt.void).join("; ").replace(/^./, c => c.toUpperCase())}. The receipt keeps everything, but no number in it counts.` + (clumped ? " Over https with HTTP/2 Chrome and Edge can do that by themselves when a server is fast. Firefox and the program do not." : "")
+    : (v0 ? "That is with nothing in front of the answer. " + (last !== d0 ? `With ${Math.round(last.depth / 1024)}K tokens in front it is ${num(last.median)}. ` : "") : "") + manySay + `${receipt.canary.passed} of ${receipt.canary.of} questions were answered right.`;
   $("label").textContent = receipt.label; $("cpl").textContent = "Copy";
   const tb = document.querySelector("#cells tbody"); tb.innerHTML = "";
   for (const s of receipt.cells) { const u = s.metric === "ttft_ms" ? "ms" : "tok/s", odd = s.flags.map(f => ODD[f] || f).join(", "), again = receipt.first_pass.find(x => x.cell === s.id);
     const note = [...s.notes.map(f => f === "no-prefix-cache" && s.prefix_cached == null ? "the server does not say what it kept" : ODD[f] ?? f), again && (again.why === "noisy" ? "timed twice, the first time was uneven" : "timed twice, an answer went in circles")].filter(Boolean).join(", ");
     tb.insertAdjacentHTML("beforeend", `<tr><td>${cellWords(s.id)}<small>${s.id}, ${s.depth == null ? "no" : Math.round(s.depth).toLocaleString("en-US")} tokens</small></td><td><b>${num(s.median)}</b> ${u}</td><td>${s.iqr ? s.iqr.map(num).join(" to ") : ""}</td><td>${s.n} of ${s.of}${odd ? `<span class="flag">${odd}</span>` : ""}${note ? `<small>${note}</small>` : ""}</td></tr>`); }
+  $("manybox").hidden = !receipt.concurrency || !receipt.concurrency.length; const mb = document.querySelector("#many tbody"); mb.innerHTML = "";
+  for (const r of receipt.concurrency || []) mb.insertAdjacentHTML("beforeend", r.error ? `<tr><td>${r.c}</td><td colspan="3">${r.error}</td></tr>` : `<tr><td>${r.c}${r.overlapping < r.c - r.errors ? `<span class="flag">${r.overlapping} at once</span>` : ""}${r.errors ? `<span class="flag">${r.errors} without an answer</span>` : ""}</td><td><b>${num(r.aggregate_tok_s)}</b> tok/s</td><td>${num(r.per_user_tok_s)} tok/s</td><td>${num(r.ttft_p50_ms)} ms</td></tr>`);
+  $("manysay").textContent = manyWords(receipt);
   PlimsollCard.render(receipt, $("card")); fitCard(); V.done(bad ? null : v0, bad || !last ? null : last.median, last && Math.round(last.depth / 1024) + "K");
   $("dlr").disabled = $("dlc").disabled = false;
   status(receipt.void ? "VOID — " + receipt.void.join("; ") : "done · receipt " + receipt.receipt_sha.slice(0, 12), !!receipt.void);
@@ -671,14 +775,16 @@ const fitCard = () => { $("card").style.transform = `scale(${$("cardwrap").clien
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
 $("go").onclick = run;
 // what this machine's last run here took (kept in this browser only), in place of the reference figure
-function showEst() { let s = 0; try { s = +localStorage.getItem("plimsoll-last-s") || 0; } catch (e) {}
-  if (s > 0) $("est").textContent = `16 questions, then each speed five times. Your last run here took ${Math.floor(s / 60)} min ${s % 60} s.`; }
-showEst();
+const EST = $("est").textContent;   // what the run does, then how long it took
+function showEst() { let s = 0; const n = upToOf(), at = EST.indexOf(". ") + 2, what = n > 1 ? EST.slice(0, at - 2) + ", then several users at once. " : EST.slice(0, at); try { s = +localStorage.getItem("plimsoll-last-s" + (n > 1 ? n : "")) || 0; } catch (e) {}
+  $("est").textContent = what + (s > 0 ? `Your last run like this took ${Math.floor(s / 60)} min ${s % 60} s.` : n > 1 ? EST.slice(at).replace("it took", "the part for one user took") : EST.slice(at)); }
+if (!WEB) $("reach").textContent = "From this copy of the page Chrome, Edge and Firefox reach it.";
 $("cpl").onclick = async () => { const t = receipt.label; let ok = false;
   try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {   // no clipboard permission: select the text so Ctrl+C works
     const r = document.createRange(); r.selectNodeContents($("label")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
   $("cpl").textContent = ok ? "Copied" : "Selected, now press Ctrl+C"; };
-loadForm(); $("shut").hidden = !SHUT;
+$("cpt").onclick = async () => { const t = $("tunnel"); let ok = false; try { await navigator.clipboard.writeText(t.textContent); ok = true; } catch (e) { const r = document.createRange(); r.selectNodeContents(t); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } $("cpt").textContent = ok ? "Copied" : "Selected, now press Ctrl+C"; };
+loadForm(); $("shut").hidden = !SHUT; place(); showEst(); $("url").oninput = place; for (const e of document.querySelectorAll("input[name=users]")) e.onchange = () => { place(); showEst(); };
 for (const e of document.querySelectorAll("input[name=preset]")) e.onchange = refreshSettings;
 $("think").onchange = refreshSettings; $("extra").oninput = refreshSettings;
 $("anim").onchange = () => { if (!running) V.on = $("anim").checked; };

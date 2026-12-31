@@ -1,7 +1,8 @@
 # Plimsoll v0.2 — a decode/prefill speed standard for LLM serving
 
 Status: DRAFT, v0.2 of 2026-12-22 (v0.1: 2026-12-10), open for testing. On 2026-12-30 this text was brought closer to what
-the program does; no rule of measuring changed. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
+the program does. Release 0.2.2 adds one check (§5d) and several users in the web runner (§3); how a speed is measured did not
+change. What changed: the changelog on plimsollbench.com. Terms follow the IETF LLM-benchmarking drafts where they fit
 (draft-gaikwad-llm-benchmarking-terminology); this spec covers what those leave open for single-box serving.
 
 **Design rule: the tool enforces the standard.** A run that breaks a rule is not reported with a caveat; its
@@ -47,7 +48,8 @@ its own figures (llama.cpp `timings`), they ride beside the client number and ar
   longer this takes: up to 2.4 s in the lab, on a card that reads the next 4K prompt in 0.3 s. With cells in shuffled
   order that wait landed in whichever prompt came next. So each `ttft` and `prefill` rep, each concurrency level and the
   first check of §5d follow short requests that take the wait: on a server with several slots one for each, sent all at once
-  (`total_slots` where the server states it, at most 16; six in a browser), and then in every case one alone. Its own time is not a reading.
+  (`total_slots` where the server states it, at most 16; in a browser at most six for each address it uses, and before several users at once one for
+  each of them, which opens their connections too), and then in every case one alone. Its own time is not a reading.
 - **What is left of that wait is in the receipt.** Where the server reports its own reading speed, each prefill row carries
   `wait_ms`: TTFT minus the time the server says it spent reading. If at any depth from 4K up the client's rate is
   under 80 % of the server's, the receipt lists "a timed prompt is reading, not waiting" as weakened.
@@ -110,11 +112,29 @@ the receipt lists "the echo check has been made" as weakened.
   temperature (burst vs sustained).
 
 **Full tier** (CLI only) adds:
-- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64 (stops early when the aggregate falls by more than 3 %, when TTFT p50
+- **Concurrency curve**: c = 1, 2, 4, 8, 16, 32, 64, one burst at each level, not five (stops early when the aggregate falls by more than 3 %, when TTFT p50
   exceeds 30 s, or when only one stream ran at a time); distinct `prose` prompts on a 1K context, 256 tokens each. Reports
   aggregate, per-user, TTFT p50/p99, and how many streams actually overlapped (a stream that never overlapped the others =
   the client or a queue put it in line; the cell is flagged).
 - **The echo strings once more, all at once** (§5).
+
+**Several users in the web runner.** Its choice "Up to 32 at once" adds both to the quick tier, by the same rules: the same
+prompts and lengths, the same reasons to stop, up to c = 32. A browser opens six connections to one address and lets every
+further request wait, so what it can send depends on where the server is:
+
+| The server | How the requests get there | Levels |
+|---|---|---|
+| on the same computer, over http | under further names that end in `.localhost`, which are this computer too (RFC 6761): `plimsoll-1.localhost` and so on, six connections each and nothing in between. A name is used only if it answers with the same list of models as the address itself | up to 32 |
+| on this or another computer, over https with HTTP/2 | all on one connection | up to 32 |
+| elsewhere, over http | under two spellings of its address, six connections each: a number also written the IPv6 way (`::ffff:192.168.1.5`), a name also with a dot at its end. The second is used only if it answers with the same list of models. Firefox takes the second spelling of a name, not of a number | 1, 2, 4, 8, or 1, 2, 4 with one spelling |
+| on this or another computer, over https without HTTP/2 | one address, six connections | 1, 2, 4 |
+
+The connections are opened before each level, by the short requests of §2. A level during which the browser stalled (§8), or
+whose answers began or ended with a large piece of text (§5d; median over the answers, over 6 %), is asked once more, and left
+without a reading if that happens again. A piece in the middle of an answer changes none of its times. Over https the page stops
+at 4 when more than six were answered but exactly six ran at the same moment, because that is a browser without HTTP/2. A server
+with exactly six places that does not say so looks the same. The receipt says how many users were asked for, over how many
+addresses (`names`), and why the curve ended before that (`concurrency_client`).
 
 ## 4. Statistics
 
@@ -137,8 +157,8 @@ A speed number from a body producing wrong tokens is not a speed number.
    server: fewer than 4 of the 8 right fails the canary. So do more than two questions the server refuses.
 2. **Degeneration check on every decode output**: `zlib` compression ratio of the generated text (content +
    reasoning). Ratio < 0.15 on ≥ 400 characters = a loop or garbage → rep flagged `degenerate`.
-3. Full tier: the 8 echo items are also sent **all at once**, after the concurrency curve (some engines corrupt only
-   under batching). A request the server turns away with an HTTP error (a single-stream engine answering
+3. Where several users are measured (§3), the 8 echo items are also sent **all at once**, after the concurrency curve (some
+   engines corrupt only under batching; a browser gets six of them through at the same moment where it has only one address). A request the server turns away with an HTTP error (a single-stream engine answering
    "busy") is counted apart as *refused*: only answers that come back `wrong` fail, by the same rule as above. If every concurrent request is
    refused, the check is listed as weakened, not passed.
 
@@ -197,7 +217,7 @@ The pool is public; the draw is not. The rules that keep a tuned or cheating eng
 - **Correctness**: the canary and the degeneration check catch an engine whose draft tokens are accepted without
   real verification once its output goes wrong.
 
-## 5d. A server that misreports (in force since 2026-12-21)
+## 5d. A server that misreports (in force since 2026-12-21; text in large pieces since release 0.2.2)
 
 §5c keeps a server from replaying or caching. These checks are for one that reports numbers that are not so. Each
 request carries the first line and token limit of a measured one, so a server cannot behave for the check alone. The
@@ -206,11 +226,15 @@ exception is the counting check, which has to send an answer back as it came.
 | Check | How | If it fails |
 |---|---|---|
 | Output held back, then released fast | three answers at the full length and three at a quarter of it: the long answers must not come more than 1.25× faster than the short ones, nor may their first token come later by more than 20 % of their decode time | `VOID` |
+| Text that arrives in large pieces | the most tokens of a decode answer that came at one moment (within 1 ms), as a share of the answer, median over the decode rows. Up to 32 tokens count as nothing: one step of a server that drafts ahead gives several. Something on the way that collects text, such as a proxy, hides when it was written; Chrome and Edge do so themselves over HTTP/2 (§8). For several users in the web runner see §3 | over 6 %: *weakened* ("an answer arrives as it is written"); over 20 %: `VOID` |
 | Fewer tokens generated than reported | a row reporting more tokens than were asked for; and three answers sent back as prompts, where the server's own count must be within 1.15× of what it reported generating | `VOID` |
 | Prompt tokens over-counted | with a reference for this model (`--fidelity-ref`; none is published yet), tokens per filler word must match it within 3 %; without one they must lie between 0.5 and 2.5; the figure at the end of the run must be within 5 % of calibration | `VOID` |
 | A wait inside the timed prompt | the client's prefill rate against the server's own at every depth from 4K up (§2) | *weakened* under 80 % |
 | Context dropped | two markers planted in the middle of a prompt at the deepest prefill depth with room to answer must both come back | *weakened* ("deep context is read"): a small model can fail this honestly |
 | A front end on the port (CLI, loopback) | the process listening on the port holds no GPU memory while another does | *weakened* ("the port is the serving process") |
+
+In the web runner a request of the first check during which the browser stalled (§8) is asked once more, and left out if it
+stalls again: a browser that was held up says nothing about the server.
 
 One whole answer per decode cell is kept in the receipt (`out_text`), so anyone can read what was generated.
 
@@ -228,7 +252,8 @@ receipt written or edited by hand and hashed again (§8b). The answer to all fou
 - **The speed**: a decode cell above 1.25× the bandwidth roofline with nothing to explain it, or above 16× whatever explains
   it (§5c).
 - **The counts**: more generated tokens reported than were asked for, and every check of §5d marked `VOID` in its table.
-- **The clock** (web runner): the measuring worker stalled in more than 10 % of the requests, or in every rep of a cell.
+- **The clock** (web runner): the measuring worker stalled in more than 10 % of the requests for one user, or in every rep of
+  a cell.
 
 A *blocked* doctor result produces no receipt at all. A void run still writes one, with its reasons: it is evidence too.
 
@@ -247,9 +272,11 @@ Computed from the measured cells by log-depth interpolation; never extrapolated 
 The receipt is a JSON file, hashed: `receipt_sha` is the SHA-256 of its canonical JSON without the fields `receipt_sha` and
 `label` (keys sorted, no spaces, UTF-8, whole numbers without a decimal point). It carries:
 spec version and release, the client that made it (`cli` with a hash of the `plimsoll.py` file used, or `web`), tier, start/end
-time, endpoint class (`loopback`, `own-address`, or `remote` with measured RTT), engine and build as reported by the
-server, model id, every request field the client sent (sampling, thinking/effort settings), the
-workload sha, every rep row, the first pass of a cell that was run again, the cell readings, the canary, the derived tasks, the hardware block (read or
+time, endpoint class (`loopback`, `own-address`, or `remote`), the time a request that needs no model takes there and back
+(`rtt_ms_median`: the program measures it for a remote server; the web runner always, because an address of this computer can
+be the near end of a tunnel; the card shows it from 5 ms up), engine and build as reported by the server, model id, every request field the client sent (sampling, thinking/effort settings), the
+workload sha, every rep row, the first pass of a cell that was run again, the cell readings, the concurrency curve with four
+numbers for every stream (`streams`: its first and its last token in ms after the level's first request, its tokens, its TTFT), the canary, the derived tasks, the hardware block (read or
 self-declared, and marked which), and a **reproduce command**.
 
 **What is left out.** A receipt is made to be posted, so the fields that hold addresses, paths, commands and a server's error
@@ -273,17 +300,46 @@ preset (`request_preset`) and the thinking choice (`thinking`) beside `request_e
 pairs. Neither shows a cost. The drawing of 0.2.1 keeps to the same rules and repaints about as many pixels as before; what
 it costs has not been measured.)
 
+**Which servers the web runner reaches.** The page on the site has https, and a browser lets such a page call a server without
+it only within limits. On the same computer: Chrome, Edge and Firefox, not Safari. On another computer in the network: Chrome
+and Edge, after the visitor has allowed it. A server with https and a certificate the browser accepts: Chrome, Edge
+and Firefox; Safari has not been tried. From the copy in the package, opened at `http://127.0.0.1:8000/web/`, Chrome, Edge and
+Firefox reach all of them; Safari has been tried there with release 0.2.1, a server on the same computer and one user. A server
+on another computer has to listen to the network, which llama.cpp does only when started with `--host 0.0.0.0`. All of this was
+tried on one PC: "another computer" was a second address of it.
+
 **Timing in the web runner.** The request, the stream and the clock run in a dedicated worker, not on the page's
 main thread, which browsers slow when a tab is hidden. The worker runs a 50 ms heartbeat; a request during which it
-fell more than 100 ms behind is flagged `stalled` and excluded like any flagged rep. The tab may be hidden or the
-window minimized: the receipt records `timing.page_hidden_s` and the page's own timer lag as facts, not void reasons.
+fell more than 100 ms behind is flagged `stalled` and excluded like any flagged rep. Since release 0.2.2 the heartbeat is
+looked at once more when an answer ends: before, a hold-up that lasted to the very end could go unnoticed. The tab may be
+hidden or the window minimized: the receipt records `timing.page_hidden_s` and the page's own timer lag as facts, not void reasons.
 (Checked 2026-12-11 on an RTX 5070 that drives the display, llama.cpp, quick tier, interleaved, 3 rounds per arm:
 Chrome 159 and Firefox 162, tab in front vs another tab in front vs window minimized. Hidden pages' own timers fell
 up to 59.8 s behind in Chrome and 0.8 s in Firefox; the worker's never more than 16 ms. Hidden/front, median over
 decode and prefill cells: Chrome 1.06 and 1.05, Firefox 1.05 and 1.05; decode alone within noise. The visible
 window, not the animation, slows short prompts on a GPU that also drives the screen: prefill at 1K read about a quarter
-lower in front, animation on or off (on/off 0.98 over 3 pairs). In Safari 26.3 the copy from the download
-completes whole runs against a stand-in server; speeds have not been compared there.)
+lower in front, animation on or off (on/off 0.98 over 3 pairs). In Safari 26.3 the copy from the download, release 0.2.1,
+completed whole runs against a stand-in server; speeds have not been compared there.)
+
+**The clock in the page.** One case cannot run in a worker: Chrome and Edge let the page itself call a server without https on
+another computer, but not a worker (tried in version 159 of both). For such a server the same code runs in the page, held
+against beats that the worker sends, and the receipt says `timing.clock: page`. The time the page takes to write a long prompt,
+before the request leaves, is not a stall. Checked on 2026-12-31 against a stand-in server that writes down when it sent each
+token, 30 decode rows a run: 510.3 tokens a second in Chrome and 510.5 in Edge, and 510.6 in Chrome behind another tab, where the
+server wrote 510.2. Three runs behind another tab at the same time, on a PC half busy with other work, stalled for up to 2.7 s,
+in the page and in the worker alike, and were all `VOID`.
+
+**Text over HTTP/2.** Chrome and Edge hand over what arrives on such a connection when it pauses. Against the same kind of
+server, 357 tokens a second were read as 357. At 971 single answers were read up to three times too fast, because most of an
+answer came at one moment; §5d marks that run `VOID`. Nothing between the two was tried. Firefox hands the text over as it
+comes, and over HTTP/1.1 so do Chrome and Edge (972 read, 971 written).
+
+**What the browser adds with several users.** Against these servers, HTTP/2 in Chrome and Edge left out, the totals at every
+level, up to 6,000 tokens a second, were within 0.6 % of what the server wrote in Chrome and Edge, and within 1.5 % in Firefox.
+In Chrome against twelve faster servers that were difficult on purpose, all tested at the same moment, they were within 2.2 %
+in every round. The browser takes its own time to send the requests: the middle wait for the first word was longer than the
+server's own by 2 to 5 ms at 8 users in Chrome and Edge and by 10 to 18 ms in Firefox, and at 32 users by 6 to 32 ms and by
+41 to 100 ms.
 
 **The label** (one line, for posts):
 `Plimsoll 0.2 · decode 132 @0 / 111 @16K · prefill 5.9K @32K · agent turn 9.2 s · RTX 5070 · llama.cpp b10794 · gemma-4-E4B Q4_0 · canary 16/16 · #a1b2c3`
@@ -296,9 +352,11 @@ checksum cannot cover a line that ends in the checksum: `verify` writes the labe
 ## 8b. What a receipt shows, and what it does not
 
 A receipt is self-reported. `plimsoll.py verify`, and the verify page on the site, check that the file matches the hash
-written into it, that every reading (the median of each cell) follows from its own raw rows, and that the label is the one
-the receipt gives; where the bandwidth ceiling was checked, it is graded again. The spread, the energy, the task times and
-the figures for several users are covered by the hash alone. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
+written into it, that every reading (the median of each cell) follows from its own raw rows to within 0.006, which leaves room for
+rounding to two places (a browser rounds halves up, Python to the even neighbor), and that the label is the one
+the receipt gives; where the bandwidth ceiling was checked, it is graded again. Since release 0.2.2 a receipt carries the times of
+every stream of the concurrency curve, and the figures for several users are worked out from them again. The spread, the energy
+and the task times are covered by the hash alone, and in older receipts so are the figures for several users. That catches an honest mistake, a number edited by hand and an engine that cut a corner.
 
 It does not show that the run took place on the hardware named. The hash is not a signature, the seed is drawn on the
 machine that runs the bench, and someone who controls that machine can write a file that is consistent with itself, or

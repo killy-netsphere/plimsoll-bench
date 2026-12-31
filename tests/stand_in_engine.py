@@ -17,6 +17,7 @@ PREFILL_TOK_S, DECODE_S_PER_TOK, CTX = 400000, 0.002, 40000
 BUSY = threading.Lock(); STATE = {"last": 0, "echo": 0, "settles": 0}         # tokens of the request before this one; echoes answered; throwaway requests seen
 CHEAT = {"replay": False, "wrong": False, "cached": False, "opening": 0, "more": 0, "busy": False, "loop": 0,                   # the tests switch these on to prove each one is caught
          "burst": 0,      # N: hold a long answer back, then stream it N times faster (a buffering proxy)
+         "clump": 0,      # N: every N tokens leave together, N times later (something on the way collects them)
          "ptok": 0,       # F: report F times the prompt tokens really read
          "ctok": 0,       # F: generate 1/F of the tokens asked for and report all of them
          "trunc": False,  # read only the first 2,000 tokens of a long prompt, report every one
@@ -119,9 +120,11 @@ class H(http.server.BaseHTTPRequestHandler):
         STATE["last"] = read; STATE["settles"] += " settle s" in q[:80]
         nap(read / (CHEAT["read"] or PREFILL_TOK_S))
         if CHEAT["burst"] and len(toks) >= 32: nap(len(toks) * pace * (1 - 1 / CHEAT["burst"])); pace /= CHEAT["burst"]
-        for t in toks:
-            self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}]}) + "\n\n").encode())
-            self.wfile.flush(); nap(pace)
+        held = b""
+        for i, t in enumerate(toks, 1):
+            held += ("data: " + json.dumps({"choices": [{"delta": {"content": t}, "finish_reason": None}]}) + "\n\n").encode()
+            if not CHEAT["clump"] or i % CHEAT["clump"] == 0 or i == len(toks): self.wfile.write(held); self.wfile.flush(); held = b""
+            nap(pace)
         fin = {"choices": [{"delta": {}, "finish_reason": "length" if full else "stop"}]}
         use = {"choices": [], "usage": {"prompt_tokens": pt, "completion_tokens": n if full and make != n else len(toks), "prompt_tokens_details": {"cached_tokens": pt - 8 if CHEAT["cached"] else int(CHEAT["opening"] or 0) + int(CHEAT["more"] or 0) * (read > 1000)}}}
         if CHEAT["read"]: use["timings"] = {"cache_n": use["usage"]["prompt_tokens_details"]["cached_tokens"], "prompt_per_second": CHEAT["read"], "predicted_per_second": 1 / pace}

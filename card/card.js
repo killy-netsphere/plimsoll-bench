@@ -49,11 +49,11 @@ const inWords = id => { let m;
   return id; };
 // rules a run could not confirm, by the names they have in the receipt
 const OPEN = { "bandwidth roofline": "how near it is to the card's memory limit", "cold prefill proven uncached": "that no text was known before", "cached-prefill cell (agent turn)": "that known text is kept", "context limit": "how much text fits",
-  "engine identity": "which engine answers", "decode speed does not depend on the length asked for": "that long answers are no faster than short ones", "generated tokens are counted as the server counts a prompt": "the count of written tokens",
+  "engine identity": "which engine answers", "decode speed does not depend on the length asked for": "that long answers are no faster than short ones", "generated tokens are counted as the server counts a prompt": "the count of written tokens", "an answer arrives as it is written": "that an answer arrives as it is written",
   "a timed prompt is reading, not waiting": "that reading times hold no waiting", "the echo check has been made": "that it repeats text without errors", "deep context is read": "that all of a long text is read",
   "same next token as the reference": "the same next word as the original", "the port is the serving process": "which program is behind the port", "echo canary under concurrency": "right answers with several users at once" };
 // why a run is void, in words: the receipt keeps the program's own sentences. Several of one kind become one
-const NOTSO = { "decode speed does not depend on the length asked for": "long answers come much faster than short ones, or late and all at once", "generated tokens are counted as the server counts a prompt": "the server reports more tokens than its answers hold",
+const NOTSO = { "decode speed does not depend on the length asked for": "long answers come much faster than short ones, or late and all at once", "an answer arrives as it is written": "the text came in large pieces, so nobody can tell how fast it was written", "generated tokens are counted as the server counts a prompt": "the server reports more tokens than its answers hold",
   "token counts match the reference tokenizer": "the server counts tokens in another way than this model does", "token counts are in a believable range": "the server's token counts cannot be right", "token counts held steady through the run": "the server's token counts changed during the run" };
 function reasons(list) {
   const out = [], add = (say, x) => { const o = out.find(q => q.say === say); if (!o) out.push({ say, L: x == null ? [] : [x] }); else if (x != null) o.L.push(x); };
@@ -162,6 +162,8 @@ function render(rec, host) {
     const noisy = cells.filter(c => c.noisy).map(c => inWords(c.id));
     if (noisy.length) cond.push(`uneven even when timed twice: ${many(noisy)}`);
     const none = cells.filter(c => c.median == null && c.of).map(c => inWords(c.id)); if (none.length) cond.push(`no reading for ${many(none)}`);
+    const sv = rec.server || {}, way = sv.rtt_ms_median >= 5 ? fmt(sv.rtt_ms_median) : "";   // the way to the server and back is part of every wait for a first word
+    if (sv.loopback === false) cond.push("the server was called over the network" + (way && `, where a request that needs no model took ${way} ms`)); else if (way) cond.push(`a request that needs no model took ${way} ms`);
     const stalled = (rec.timing || {}).stalled_rows; if (stalled) cond.push(`${stalled} request${stalled > 1 ? "s" : ""} dropped because the browser stalled`);
     if (cond.length) h("div", "pl-note", page, esc(cond.join(" · ").replace(/^./, c => c.toUpperCase()) + "."));
   }
@@ -200,7 +202,7 @@ function render(rec, host) {
     el("text", { x: cx, y: 82, "text-anchor": "middle", "font-size": 18, fill: C.ink2 }, ks, n);
     const more = []; if (c && c.n < c.of) more.push([`${c.n} of ${c.of}`, bad ? C.ink3 : C.alarm]); if (c && c.tokens_per_event > 1.05) more.push([`${c.tokens_per_event.toFixed(2)} ${conc.length ? "" : "tokens "}at a time`, C.ink3]); if (q && q.ratio > 1) more.push([`${q.ratio.toFixed(2)}× the ${conc.length ? "" : "memory "}limit`, bad ? C.ink3 : q.status === "void" ? C.alarm : C.gold]);
     more.forEach(([s, col], j) => el("text", { x: cx, y: 103 + j * 19, "text-anchor": "middle", "font-size": 15.5, fill: col }, ks, s)); });
-  if (conc.length) { const u = h("div", null, two2), cutc = conc.some(r => r.flag === "serialised"); h("div", "pl-h", u, "Users at once<span>tokens a second, all together</span>"); say(u, [cutc && "last line: how many really ran at once"]);
+  if (conc.length) { const u = h("div", null, two2), cutc = conc.some(r => r.flag === "serialised"); h("div", "pl-h", u, "Users at once<span>tokens a second, all together</span>"); const lim = (rec.concurrency_client || {}).ended === "browser limit"; say(u, cutc ? [lim ? "last line: how many ran at once" : "last line: how many really ran at once", lim && `browser limit: ${conc[conc.length - 1].c}`] : [lim && "the browser gets no more through to this address"]);
     bars(u, 452, cutc ? 152 : 138, conc.map(r => ({ x: String(r.c), v: r.aggregate_tok_s, bad: !bad && !!(r.degenerate || r.errors), under: [[r.per_user_tok_s != null ? `${fmt(r.per_user_tok_s)} each` : "", C.ink3], ...(cutc ? [[r.flag === "serialised" ? `${r.overlapping} at once` : "", bad ? C.ink3 : C.alarm]] : [])] })), { col: quiet || C.gold, ink: quiet, min: 3 }); }
 
   const foot = h("div", "pl-foot", page); h("b", null, foot, "Check the receipt: plimsollbench.com/verify"); h("span", null, foot, `receipt ${esc((rec.receipt_sha || "").slice(0, 12))}&ensp;·&ensp;tasks ${esc(rec.workload_sha || "")}`);
